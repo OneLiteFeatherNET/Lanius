@@ -1,0 +1,288 @@
+package net.onelitefeather.lanius;
+
+import net.kyori.adventure.text.Component;
+import net.minestom.server.MinecraftServer;
+import net.minestom.server.ServerProcess;
+import net.minestom.server.event.GlobalEventHandler;
+import net.minestom.server.event.player.AsyncPlayerConfigurationEvent;
+import net.minestom.server.event.player.PlayerBlockBreakEvent;
+import net.minestom.server.event.player.PlayerBlockPlaceEvent;
+import net.minestom.server.event.player.PlayerChatEvent;
+import net.minestom.server.event.player.PlayerCommandEvent;
+import net.minestom.server.event.player.PlayerPacketEvent;
+import net.minestom.server.event.player.PlayerPluginMessageEvent;
+import net.minestom.server.event.server.ServerListPingEvent;
+import net.minestom.server.entity.Player;
+import net.minestom.server.instance.Instance;
+import net.minestom.server.listener.manager.PacketListenerManager;
+import net.minestom.server.listener.preplay.HandshakeListener;
+import net.minestom.server.listener.preplay.LoginListener;
+import net.minestom.server.network.ConnectionState;
+import net.minestom.server.network.packet.client.common.ClientKeepAlivePacket;
+import net.minestom.server.network.packet.client.common.ClientPongPacket;
+import net.minestom.server.network.packet.client.play.ClientTickEndPacket;
+import net.minestom.server.network.packet.client.handshake.ClientHandshakePacket;
+import net.minestom.server.network.packet.client.login.ClientLoginStartPacket;
+import net.minestom.server.network.player.PlayerConnection;
+import net.minestom.server.ping.Status;
+import net.minestom.server.timer.TaskSchedule;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.common.AttributesBuilder;
+
+import org.jetbrains.annotations.Nullable;
+
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.time.Clock;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+/**
+ * Wires the honeypot into one Minestom process: the handshake and login listeners observe packets before
+ * the default behaviour runs, and the event handlers answer and record what clients do.
+ */
+final class Honeypot {
+
+    static final Component OUTDATED_CLIENT = Component.text("Outdated client. Please use a supported Minecraft version.");
+    static final Component INVALID_USERNAME = Component.text("Invalid username");
+    static final Component SERVER_FULL = Component.text("The server is full");
+
+    private static final String BRAND_CHANNEL = "minecraft:brand";
+    private static final int ADDRESS_LIMIT = 255;
+    private static final int TEXT_LIMIT = 256;
+    private static final int BRAND_LIMIT = 64;
+    private static final int USERNAME_LIMIT = 64;
+
+    private final ServerProcess process;
+    private final LaniusConfig config;
+    private final Telemetry telemetry;
+    private final GeoLookup geo;
+    private final Sessions sessions;
+
+    Honeypot(ServerProcess process, LaniusConfig config, Clock clock, Supplier<UUID> ids,
+             Telemetry telemetry, EventLog log, GeoLookup geo) {
+        this.process = process;
+        this.config = config;
+        this.telemetry = telemetry;
+        this.geo = geo;
+        this.sessions = new Sessions(clock, ids, log, config.idleTimeout(), config.maxPlayers());
+    }
+
+    void start() {
+        Instance voidWorld = process.instance().createInstanceContainer();
+        PacketListenerManager packets = process.packetListener();
+        packets.setListener(ConnectionState.HANDSHAKE, ClientHandshakePacket.class, this::onHandshake);
+        packets.setListener(ConnectionState.LOGIN, ClientLoginStartPacket.class, this::onLoginStart);
+
+        GlobalEventHandler events = process.eventHandler();
+        events.addListener(ServerListPingEvent.class, this::onPing);
+        events.addListener(AsyncPlayerConfigurationEvent.class, event -> onConfiguration(event, voidWorld));
+        events.addListener(PlayerCommandEvent.class, this::onCommand);
+        events.addListener(PlayerChatEvent.class, this::onChat);
+        events.addListener(PlayerPluginMessageEvent.class, this::onPluginMessage);
+        events.addListener(PlayerPacketEvent.class, this::onPlayPacket);
+        events.addListener(PlayerBlockBreakEvent.class, event -> event.setCancelled(true));
+        events.addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));
+
+        process.scheduler().buildTask(sessions::sweep).repeat(TaskSchedule.tick(1)).schedule();
+    }
+
+    /** Stops accepting connections and closes every open session, so each writes its disconnect record. */
+    void stop() {
+        process.server().stop();
+        sessions.closeAll();
+    }
+
+    private void onHandshake(ClientHandshakePacket packet, PlayerConnection connection) {
+        Session session = sessions.forConnection(connection);
+        sessions.touch(session);
+        String intent = intentName(packet.intent());
+        Geo located = geoOf(connection);
+
+        telemetry.handshake(intent, packet.protocolVersion(), located.countryOrUnknown());
+        session.record("handshake", geoAttributes(located, Attributes.builder()
+                .put(Fields.CLIENT_ADDRESS, clientAddress(connection))
+                .put(Fields.INTENT, intent)
+                .put(Fields.PROTOCOL_VERSION, (long) packet.protocolVersion())
+                .put(Fields.SERVER_ADDRESS, truncate(packet.serverAddress(), ADDRESS_LIMIT))
+                .put(Fields.SERVER_PORT, (long) packet.serverPort())
+                .build()));
+        recordPayloads(session, packet.serverAddress(), PayloadSource.SERVER_ADDRESS);
+
+        if (packet.serverAddress().length() > ADDRESS_LIMIT) {
+            connection.disconnect();
+            return;
+        }
+        boolean login = packet.intent() != ClientHandshakePacket.Intent.STATUS;
+        if (login && packet.protocolVersion() != MinecraftServer.PROTOCOL_VERSION) {
+            connection.kick(OUTDATED_CLIENT);
+            return;
+        }
+        HandshakeListener.listener(packet, connection);
+    }
+
+    private void onLoginStart(ClientLoginStartPacket packet, PlayerConnection connection) {
+        Session session = sessions.forConnection(connection);
+        sessions.touch(session);
+        String username = packet.username();
+        recordPayloads(session, username, PayloadSource.USERNAME);
+        if (!isValidUsername(username)) {
+            session.record("login", Attributes.builder().put(Fields.USERNAME, truncate(username, USERNAME_LIMIT)).build());
+            connection.kick(INVALID_USERNAME);
+            return;
+        }
+        LoginListener.loginStartListener(packet, connection);
+    }
+
+    /** Every login attempt that gets past the username check is recorded; only admitted ones are counted. */
+    private void onConfiguration(AsyncPlayerConfigurationEvent event, Instance voidWorld) {
+        Player player = event.getPlayer();
+        Session session = sessions.forConnection(player.getPlayerConnection());
+        sessions.touch(session);
+        Geo located = geoOf(player.getPlayerConnection());
+        session.record("login", geoAttributes(located, Attributes.builder()
+                .put(Fields.USERNAME, player.getUsername())
+                .build()));
+        if (!sessions.admit(session)) {
+            player.kick(SERVER_FULL);
+            return;
+        }
+        telemetry.login(located.countryOrUnknown());
+        event.setSpawningInstance(voidWorld);
+    }
+
+    private void onPing(ServerListPingEvent event) {
+        if (event.getConnection() != null) {
+            sessions.touch(sessions.forConnection(event.getConnection()));
+        }
+        event.setStatus(Status.builder()
+                .description(Component.text(config.motd()))
+                .playerInfo(sessions.admittedCount(), config.maxPlayers())
+                .build());
+    }
+
+    private void onCommand(PlayerCommandEvent event) {
+        Session session = sessions.forConnection(event.getPlayer().getPlayerConnection());
+        sessions.touch(session);
+        String raw = event.getCommand();
+        String name = CommandNormalizer.name(raw);
+        String counted = CommandNormalizer.normalize(raw);
+        boolean secret = name.equals("login") || name.equals("l") || name.equals("register") || name.equals("reg");
+
+        telemetry.command(counted);
+        session.record("command", Attributes.builder()
+                .put(Fields.COMMAND, counted)
+                .put(Fields.TEXT, secret ? name : truncate(raw, TEXT_LIMIT))
+                .build());
+        recordPayloads(session, raw, PayloadSource.COMMAND);
+
+        event.setCancelled(true);
+        event.getPlayer().sendMessage(Component.text(reply(name)));
+    }
+
+    private void onChat(PlayerChatEvent event) {
+        Session session = sessions.forConnection(event.getPlayer().getPlayerConnection());
+        sessions.touch(session);
+        String text = event.getRawMessage();
+
+        telemetry.chatMessage();
+        session.record("chat", Attributes.builder().put(Fields.TEXT, truncate(text, TEXT_LIMIT)).build());
+        recordPayloads(session, text, PayloadSource.CHAT);
+
+        event.setCancelled(true);
+    }
+
+    private void onPluginMessage(PlayerPluginMessageEvent event) {
+        if (!BRAND_CHANNEL.equals(event.getIdentifier())) {
+            return;
+        }
+        Session session = sessions.forConnection(event.getPlayer().getPlayerConnection());
+        sessions.touch(session);
+        String raw = ClientBrand.decode(event.getMessage());
+
+        telemetry.clientBrand(BrandNormalizer.normalize(raw));
+        session.record("client_brand", Attributes.builder()
+                .put(Fields.CLIENT_BRAND, truncate(raw, BRAND_LIMIT))
+                .build());
+    }
+
+    private void onPlayPacket(PlayerPacketEvent event) {
+        Object packet = event.getPacket();
+        boolean keepAlive = packet instanceof ClientKeepAlivePacket
+                || packet instanceof ClientPongPacket
+                || packet instanceof ClientTickEndPacket;
+        if (!keepAlive) {
+            sessions.touch(sessions.forConnection(event.getPlayer().getPlayerConnection()));
+        }
+    }
+
+    private void recordPayloads(Session session, String text, PayloadSource source) {
+        for (PayloadKind kind : PayloadDetector.detect(text)) {
+            telemetry.payload(kind, source);
+            session.record("payload", Attributes.builder()
+                    .put(Fields.PAYLOAD_KIND, kind.contractName())
+                    .put(Fields.PAYLOAD_SOURCE, source.contractName())
+                    .build());
+        }
+    }
+
+    private Geo geoOf(PlayerConnection connection) {
+        InetSocketAddress address = remote(connection);
+        if (address == null || address.getAddress() == null) {
+            return Geo.NONE;
+        }
+        return geo.lookup(address.getAddress());
+    }
+
+    private static @Nullable InetSocketAddress remote(PlayerConnection connection) {
+        SocketAddress address = connection.getRemoteAddress();
+        return address instanceof InetSocketAddress inet ? inet : null;
+    }
+
+    private static String clientAddress(PlayerConnection connection) {
+        InetSocketAddress address = remote(connection);
+        return address == null || address.getAddress() == null ? "unknown" : address.getAddress().getHostAddress();
+    }
+
+    private static Attributes geoAttributes(Geo located, Attributes base) {
+        AttributesBuilder builder = base.toBuilder();
+        if (located.country() != null) {
+            builder.put(Fields.GEO_COUNTRY, located.country());
+        }
+        if (located.asn() != null) {
+            builder.put(Fields.GEO_ASN, located.asn());
+        }
+        if (located.asOrganization() != null) {
+            builder.put(Fields.GEO_AS_ORG, located.asOrganization());
+        }
+        return builder.build();
+    }
+
+    private static String intentName(ClientHandshakePacket.Intent intent) {
+        return switch (intent) {
+            case STATUS -> "status";
+            case LOGIN -> "login";
+            case TRANSFER -> "transfer";
+            default -> "unknown";
+        };
+    }
+
+    private static boolean isValidUsername(String username) {
+        return username.matches("[A-Za-z0-9_]{3,16}");
+    }
+
+    private static String reply(String name) {
+        return switch (name) {
+            case "pl", "plugins" -> "Server Plugins (0):";
+            case "op" -> "You do not have permission to use this command.";
+            case "help" -> "--- Help ---";
+            case "login" -> "Logged in successfully.";
+            case "register" -> "Registered successfully.";
+            default -> "Unknown or incomplete command, see below for error";
+        };
+    }
+
+    private static String truncate(String text, int limit) {
+        return text.length() <= limit ? text : text.substring(0, limit);
+    }
+}
