@@ -1,6 +1,6 @@
 ## Context
 
-Lanius is a low-interaction honeypot for Minecraft Java Edition. It answers the first packets that scanners and bots send to a Minecraft server on the internet, records what they do, and exports the result as telemetry. The goal is to measure the scanning landscape for the OneLiteFeather website; the aggregates reach the public through the Strix stats API (change `add-stats-api`).
+Lanius is a low-interaction honeypot for Minecraft Java Edition. It answers the first packets that scanners and bots send to a Minecraft server on the internet, records what they do, and exports the result as telemetry. The goal is to measure the scanning landscape for the OneLiteFeather website; the aggregates reach the public through the Strix stats API (change `add-stats-api`). The per-bot view (what each source address did and when it was last online) reaches the public through the same service and the Launchpad threat landscape page.
 
 The repository `Lanius` currently holds only the Apache-2.0 `LICENSE`. This change creates the application.
 
@@ -17,7 +17,7 @@ Constraints that shape the design:
 **Goals**
 
 - Answer status pings with a believable server list entry and accept offline logins into an empty void world, so that scanners continue to the next step.
-- Record handshakes, logins, client brands, chat messages, commands and payload patterns with the fixed names and normalised values of the telemetry contract below.
+- Record handshakes, logins, client brands, chat messages, commands and payload patterns with the fixed names and normalised values of the telemetry contract below, grouped by session so that the events of one connection can be replayed in order.
 - Export OTLP/HTTP through the OpenTelemetry Java SDK with autoconfigure, configured by standard environment variables only.
 - Ship a container image that passes a restricted Kubernetes pod security profile.
 
@@ -43,7 +43,7 @@ This is the contract Strix queries and Kubernetes-FLUX routes. Names are fixed; 
 | `lanius.chat_messages` | none |
 | `lanius.payloads` | `kind` in {jndi, url, oversized}; `source` in {username, chat, command, server_address} |
 
-Never put an IP address, a username, raw text or an ASN into a metric attribute.
+Never put an IP address, a username, a session identifier, raw text or an ASN into a metric attribute.
 
 Normalisation (pure functions, unit tested):
 
@@ -54,6 +54,8 @@ Normalisation (pure functions, unit tested):
 **Logs** (one OTLP log record per event, severity INFO, body is the event name). Attributes, absent when not applicable:
 
 - `lanius.event` in {handshake, login, client_brand, chat, command, payload, disconnect}
+- `lanius.session_id`: random UUID, one per accepted TCP connection, on every record of that connection (also for ping-only connections). Never a metric attribute.
+- `lanius.duration_ms` on `disconnect` only: milliseconds from the moment the connection was accepted until the disconnect, measured with the injected clock.
 - `client.address` (source IP as a string), `lanius.intent`, `lanius.protocol_version`, `lanius.server_address` (hostname the client typed, truncated to 255), `lanius.server_port`
 - `lanius.username`, `lanius.client_brand` (raw, truncated to 64), `lanius.command` (normalised)
 - `lanius.text` (raw chat or command text, truncated to 256). For `login`, `l`, `register` and `reg` only the command name is written. Passwords are never logged or stored.
@@ -144,6 +146,36 @@ Resource and identity: `OTEL_SERVICE_NAME=lanius`, no `service.namespace`. Alloy
 
 **Consequences:** the number of series is the product of the bounded attribute values. Countries are about 250 codes, protocol versions are a few dozen, and the other attributes are small enumerations. Mimir's series limit must be checked during rollout (see tasks).
 
+### 5. Sessions: one identifier per connection, ordered records
+
+**Context and problem:** Strix must show what a bot did, in order, and when it was last online. The records of one connection must be grouped, and records of different connections must never be mixed up.
+
+**Decision drivers:**
+
+- A new identifier per connection, with no state kept by Lanius and no coordination between replicas.
+- Records of one connection can be ordered without relying on arrival order at Loki.
+- Testable without randomness or wall-clock reads in the test.
+
+**Considered options:**
+
+- **A. Random UUID per accepted TCP connection.** Chosen. Generated on accept with `UUID.randomUUID()` (backed by SecureRandom) and held by a session object together with the accept instant from the injected `Clock`. Tests inject a `Supplier<UUID>`.
+- **B. Derived from source address and start time.** Rejected. Several connections from one NAT address, or from one bot within the same second, would share an identifier.
+- **C. Minestom connection or player identifier.** Rejected. It is not defined for connections that never log in, and it is not guaranteed to be unique across restarts.
+
+**Decision:** A.
+
+**Ordering within a session:**
+
+- Each record takes its timestamp from the injected clock, but never less than the timestamp of the previous record of that session. If the clock reads earlier, the timestamp repeats the previous one, so timestamps within a session are non-decreasing.
+- Records of one session are emitted under a lock on that session, so they reach the SDK in the order they were decided.
+- Records with equal timestamps keep their emission order. Strix sorts by timestamp and uses the session identifier as the grouping key.
+- No order is guaranteed across sessions.
+
+**Consequences:**
+
+- Loki must accept out-of-order entries within its stream window (unordered writes, the default in current Loki), because records of concurrent sessions interleave in one stream. Kubernetes-FLUX `add-minecraft-honeypot` checks this setting at deployment.
+- A record lost in transit leaves a gap in the timeline. A lost disconnect record leaves `ended_at` empty in Strix, so the gap is visible rather than guessed.
+
 ## Behaviour
 
 - **Server list ping.** A fixed, generic MOTD and a player maximum (default 20). The MOTD must not use the OneLiteFeather name or logo, and it must not name a real server. The handshake intent and protocol version are recorded.
@@ -152,6 +184,7 @@ Resource and identity: `OTEL_SERVICE_NAME=lanius`, no `service.namespace`. Alloy
 - **Commands.** `/pl`, `/plugins`, `/op`, `/help` answer with fixed texts. `/login` and `/register` answer with a fixed success text and never echo or store the argument. Any other command answers with the vanilla-style unknown-command text and has no effect.
 - **Payloads.** Checked in username, chat, command text and the server address of the handshake.
 - **Configuration** (environment variables): `LANIUS_BIND` (default `0.0.0.0:25565`), `LANIUS_MOTD`, `LANIUS_MAX_PLAYERS`, `LANIUS_IDLE_TIMEOUT`, `LANIUS_GEO_COUNTRY_DB`, `LANIUS_GEO_ASN_DB`, plus the standard `OTEL_*` variables.
+- **Sessions.** Every accepted connection opens a session, including ping-only connections. The session closes with exactly one `disconnect` record, however the connection ends.
 - **Stateless replicas.** Each replica has its own player cap and its own counters. Strix sums the series across replicas.
 
 ## Risks / Trade-offs
@@ -159,7 +192,8 @@ Resource and identity: `OTEL_SERVICE_NAME=lanius`, no `service.namespace`. Alloy
 - **Telemetry loss.** When the path to Alloy is down, the SDK buffers in memory and drops on overflow. Counts are therefore lower bounds during outages. Mitigation: bounded queues with the SDK defaults; the gap is visible as a flat line in Mimir.
 - **Scan volume.** Internet scanners can open many connections. Mitigation: the player cap, the idle timeout, and the source limits on fw01 (Kubernetes-FLUX). The limits reduce what is recorded per scanner, so they must be reported with the statistics.
 - **Minestom API gaps.** The handshake intent, the client brand and the chat and command events may not all be public API in the chosen Minestom version. Mitigation: spike in tasks group 1 before any production code; if a value is not reachable, the change returns to the proposal with the affected metric removed rather than guessed.
-- **Privacy.** Raw addresses and chat text are kept for 7 days in Loki. This is personal data under GDPR. Mitigation: no addresses or text in the public API, short retention, truncation, and a privacy notice on Launchpad. The legal basis and the notice wording need the maintainer's review.
+- **Privacy.** Raw addresses, usernames, chat and command text are kept for 7 days in Loki and 365 days in Strix's database, and the per-bot view publishes them. This is personal data under GDPR. Mitigation: passwords are never recorded; text is truncated to 256 characters and rendered as plain text; bot detail pages are `noindex`; retention is 365 days with a daily deletion job; the privacy notice on Launchpad names a removal contact. The legal basis and the notice wording need the maintainer's review.
+- **Timeline gaps.** Records lost during a collector outage leave holes in a session timeline, and a lost disconnect record leaves a session open downstream. Mitigation: the bounded buffer described above; the gap stays visible in Strix.
 - **Abuse reports.** A public honeypot receives abuse complaints from hosting providers. The README names the contact and the purpose.
 
 ## Migration Plan
@@ -178,3 +212,4 @@ Resource and identity: `OTEL_SERVICE_NAME=lanius`, no `service.namespace`. Alloy
 3. Replica count: two replicas on two of three edge nodes. Revisit after measuring the resource use under a scan.
 4. Where the DB-IP attribution must appear, beyond the README and the Launchpad page.
 5. Whether the image is also published to GHCR; the Kubernetes-FLUX reference uses Harbor.
+6. Who handles removal requests for bot addresses, and how fast they take effect in the per-bot view. Needed before go-live.

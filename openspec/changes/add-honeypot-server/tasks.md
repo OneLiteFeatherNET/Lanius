@@ -6,7 +6,7 @@
 
 - Within this repository: group 1 (spike) decides the Minestom APIs used by groups 2 to 5. Groups 2 to 5 follow the red-green order inside each group.
 - Outbound to Kubernetes-FLUX (`add-minecraft-honeypot`): the release 0.1.0 and the published image (`harbor.onelitefeather.dev/onelitefeather/lanius`) are prerequisites for the Flux code pull request. They are done there in group 2 of that change, after this code pull request is merged, because the last task of this file opens the code pull request.
-- Outbound to Strix (`add-stats-api`): the metric and log names in design.md are the contract; Strix's queries are written against them.
+- Outbound to Strix (`add-stats-api`): the metric and log names in design.md are the contract; Strix's queries are written against them, including the `lanius.session_id` attribute and the `lanius.duration_ms` attribute of the disconnect record.
 - The code pull request contains no file under `openspec/`. Checkboxes are ticked in a follow-up pull request.
 - Before any Gradle run, check `MemAvailable` in `/proc/meminfo` (at least 4 GB) and run `heavy ./gradlew <task> --max-workers=2`.
 
@@ -36,6 +36,12 @@
 - [ ] 2.7 Red: test with `InMemoryLogRecordExporter` that each event (handshake, login, client_brand, chat, command, payload, disconnect) has the attributes of the contract, that `lanius.text` is truncated to 256 characters, `lanius.client_brand` to 64 and `lanius.server_address` to 255, and that `/login`, `l`, `register` and `reg` log only the command name. This is the privacy test: a password never appears in any log record.
 - [ ] 2.8 Green: the event logger on the OpenTelemetry logs API.
 - [ ] 2.9 Red then green: SDK wiring with `AutoConfiguredOpenTelemetrySdk` reads `OTEL_SERVICE_NAME` and the OTLP endpoint from the configuration properties passed in by the test (no process environment access in the test).
+- [ ] 2.10 Red: test that each accepted connection gets a session identifier from an injected `Supplier<UUID>`: two connections get different identifiers, a ping-only connection gets one too, and every log record of a connection carries `lanius.session_id`. The metric attribute keys stay as in 2.5, so the identifier appears in no metric.
+- [ ] 2.11 Green: the session object, created on accept, holding the identifier and the accept instant from the injected `Clock`.
+- [ ] 2.12 Red: test that the records of one session keep non-decreasing timestamps when the injected clock moves backwards, and that records of one session reach the exporter in the order they were emitted.
+- [ ] 2.13 Green: the per-session emitter (timestamp clamp, lock on the session).
+- [ ] 2.14 Red: test that exactly one `disconnect` record is written per session, with `lanius.duration_ms` equal to the injected elapsed time, for a client disconnect, an idle kick and a ping-only close, and that a second close of the same session writes nothing.
+- [ ] 2.15 Green: the disconnect handling of the session.
 
 ## 3. Geo enrichment (red, green)
 
@@ -53,7 +59,7 @@ Each test uses a fresh server instance from the Minestom testing `Env`, drives t
 - [ ] 4.4 Green: the login path and the void world (air chunks, no persistence).
 - [ ] 4.5 Red: the login beyond the player cap is refused with the configured message, and the refusal is not counted as a login.
 - [ ] 4.6 Green: the cap.
-- [ ] 4.7 Red: with the injected clock advanced by the test (no sleep), an idle player is disconnected after `LANIUS_IDLE_TIMEOUT` and a disconnect event is written.
+- [ ] 4.7 Red: with the injected clock advanced by the test (no sleep), an idle player is disconnected after `LANIUS_IDLE_TIMEOUT` and a disconnect event with the session identifier and `lanius.duration_ms` is written.
 - [ ] 4.8 Green: the idle tracker reads only the injected clock.
 - [ ] 4.9 Red: chat is recorded, truncated to 256 characters, `lanius.chat_messages` increments, and nothing is broadcast to other players.
 - [ ] 4.10 Green: the chat handling.
@@ -63,6 +69,8 @@ Each test uses a fresh server instance from the Minestom testing `Env`, drives t
 - [ ] 4.14 Green: payload detection wiring.
 - [ ] 4.15 Red: handshake intents `login`, `transfer` and `unknown` are normalised to the contract values, and unrecognised values become `unknown`.
 - [ ] 4.16 Green: the intent mapping.
+- [ ] 4.17 Red: a cracked client that handshakes with intent `login`, sends a client brand, logs in, sends a chat message and `/op`, and then disconnects, produces the records handshake, login, client_brand, chat, command and disconnect in that order, all with one session identifier.
+- [ ] 4.18 Green: the timeline wiring (session object used by every handler).
 
 ## 5. Configuration and lifecycle (red, green)
 
@@ -82,7 +90,7 @@ Each test uses a fresh server instance from the Minestom testing `Env`, drives t
 
 ## 7. Documentation
 
-- [ ] 7.1 README: purpose and the disclaimer that the server is a honeypot, the environment variables with defaults, the telemetry contract (metric and log names, attributes), what is stored where and for how long (addresses and chat text 7 days in Loki, aggregates in Mimir 365 days, no passwords ever), the DB-IP attribution, and the abuse contact.
+- [ ] 7.1 README: purpose and the disclaimer that the server is a honeypot, the environment variables with defaults, the telemetry contract (metric and log names, attributes), what is stored where and for how long (addresses, usernames, chat text and session records 7 days in Loki; Strix keeps events and sessions 365 days and publishes them per bot; aggregates in Mimir 365 days; no passwords ever), the DB-IP attribution, and the abuse contact.
 - [ ] 7.2 Verification: a reviewer compares the README environment table with the configuration record and finds no missing variable.
 
 ## 8. Open the code pull request
