@@ -1,0 +1,50 @@
+schema: spec-driven
+
+context: |
+  Lanius is a low-interaction Minecraft Java Edition honeypot built on upstream Minestom
+  (no fork). It runs in offline mode, puts every player into an empty void world, answers
+  server list pings with a believable MOTD and records handshakes, logins, chat messages,
+  commands and payload patterns. It never stores passwords and never evaluates what a
+  client sends.
+  Telemetry: OTLP/HTTP through the OpenTelemetry Java SDK with autoconfigure
+  (OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME=lanius). The Java agent is not used.
+  Optional geo enrichment from DB-IP Lite country and ASN mmdb files, read with the MaxMind
+  GeoIP2 reader. Attribution is required (CC BY 4.0).
+  Deployment: container image, non-root, read-only root filesystem. Kubernetes-FLUX runs it
+  on the Helsinki edge nodes; the operations contract lives in the Kubernetes-FLUX change
+  add-minecraft-honeypot.
+  Build: Gradle with the Kotlin DSL and a version catalog, JDK 25. Gradle runs use
+  --max-workers=2. Tests follow F.I.R.S.T. (Minestom testing Env, injected java.time.Clock,
+  in-memory OpenTelemetry exporters).
+  Commits and pull request titles follow Conventional Commits; release-please derives the
+  version and the changelog from them. Code pull requests contain no files under openspec/.
+  Prefer established terms from the Semantic Anchors catalog (https://llm-coding.github.io/Semantic-Anchors/).
+
+rules:
+  proposal:
+    - "BLUF: state what changes and why in the first sentences, then the current state and the details."
+    - "Name the Conventional Commits type and scope the change ships under."
+    - "A change that mixes types is split into two changes."
+    - "State what is out of scope, in particular any player-facing behaviour beyond the fake replies."
+  specs:
+    - "Write requirements in EARS syntax."
+    - "Write scenarios as Given/When/Then."
+    - "State privacy-relevant requirements explicitly: what is stored, where, and for how long, and that passwords are never stored or logged."
+  design:
+    - "Record alternatives and the decision MADR-style (options, decision drivers, consequences)."
+    - "Name the telemetry contract (metric and log names, attributes) in the design, not only in the proposal."
+  tasks:
+    - "Every test follows F.I.R.S.T.: write the failing test first (red, green, refactor), no sleeps, injected clocks, no network."
+    - "Task groups are numbered with unchecked checkboxes. Checkboxes are ticked in the follow-up PR, never in the code PR."
+    - "The proposal pull request contains only files under openspec/changes/<change-name>/ and is merged before the code pull request is opened."
+    - "The last task opens the code pull request under the Conventional Commits title from the proposal."
+    - "Steps that need a maintainer (repository settings, merging a release pull request) are marked (manual)."
+
+operations:
+  apply:
+    guidance:
+      - "Commit per type: a feat commit does not also carry an unrelated fix or refactor."
+      - "Run gradle through the slot runner: heavy ./gradlew <task> --max-workers=2; check MemAvailable first."
+  archive:
+    guidance:
+      - "Commit the archive as docs(openspec): archive <change-name> unless it ships together with the implementation."
