@@ -1,0 +1,87 @@
+package net.onelitefeather.lanius;
+
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.metrics.LongCounter;
+import io.opentelemetry.api.metrics.Meter;
+import io.opentelemetry.sdk.OpenTelemetrySdk;
+import io.opentelemetry.sdk.common.CompletableResultCode;
+
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+
+/** The six counters of the telemetry contract. Attribute values are bounded; nothing identifying is ever a label. */
+final class Telemetry {
+
+    static final String METER_NAME = "net.onelitefeather.lanius";
+
+    private static final AttributeKey<String> INTENT = AttributeKey.stringKey("intent");
+    private static final AttributeKey<String> PROTOCOL_VERSION = AttributeKey.stringKey("protocol_version");
+    private static final AttributeKey<String> COUNTRY = AttributeKey.stringKey("country");
+    private static final AttributeKey<String> BRAND = AttributeKey.stringKey("brand");
+    private static final AttributeKey<String> COMMAND = AttributeKey.stringKey("command");
+    private static final AttributeKey<String> KIND = AttributeKey.stringKey("kind");
+    private static final AttributeKey<String> SOURCE = AttributeKey.stringKey("source");
+
+    private final OpenTelemetry otel;
+    private final LongCounter handshakes;
+    private final LongCounter logins;
+    private final LongCounter clientBrands;
+    private final LongCounter commands;
+    private final LongCounter chatMessages;
+    private final LongCounter payloads;
+
+    Telemetry(OpenTelemetry otel) {
+        this.otel = otel;
+        Meter meter = otel.getMeter(METER_NAME);
+        this.handshakes = meter.counterBuilder("lanius.handshakes").build();
+        this.logins = meter.counterBuilder("lanius.logins").build();
+        this.clientBrands = meter.counterBuilder("lanius.client_brands").build();
+        this.commands = meter.counterBuilder("lanius.commands").build();
+        this.chatMessages = meter.counterBuilder("lanius.chat_messages").build();
+        this.payloads = meter.counterBuilder("lanius.payloads").build();
+    }
+
+    void handshake(String intent, int protocolVersion, String country) {
+        handshakes.add(1, Attributes.builder()
+                .put(INTENT, intent)
+                .put(PROTOCOL_VERSION, Integer.toString(protocolVersion))
+                .put(COUNTRY, country)
+                .build());
+    }
+
+    void login(String country) {
+        logins.add(1, Attributes.builder().put(COUNTRY, country).build());
+    }
+
+    void clientBrand(String normalizedBrand) {
+        clientBrands.add(1, Attributes.builder().put(BRAND, normalizedBrand).build());
+    }
+
+    void command(String normalizedCommand) {
+        commands.add(1, Attributes.builder().put(COMMAND, normalizedCommand).build());
+    }
+
+    void chatMessage() {
+        chatMessages.add(1);
+    }
+
+    void payload(PayloadKind kind, PayloadSource source) {
+        payloads.add(1, Attributes.builder()
+                .put(KIND, kind.contractName())
+                .put(SOURCE, source.contractName())
+                .build());
+    }
+
+    /** Pushes buffered metrics and log records; returns false if they did not leave within the timeout. */
+    boolean flush(Duration timeout) {
+        if (!(otel instanceof OpenTelemetrySdk sdk)) {
+            return true;
+        }
+        CompletableResultCode metrics = sdk.getSdkMeterProvider().forceFlush();
+        CompletableResultCode logs = sdk.getSdkLoggerProvider().forceFlush();
+        return metrics.join(timeout.toMillis(), TimeUnit.MILLISECONDS).isSuccess()
+                && logs.join(timeout.toMillis(), TimeUnit.MILLISECONDS).isSuccess();
+    }
+}

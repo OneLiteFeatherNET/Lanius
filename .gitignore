@@ -15,3 +15,6 @@ out/
 # Local secrets and geo data (DB-IP files are fetched at image build time)
 *.env
 *.mmdb
+
+# Test databases (MaxMind test data, Apache-2.0) are committed on purpose
+!src/test/resources/**/*.mmdb

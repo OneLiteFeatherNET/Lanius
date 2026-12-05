@@ -1,0 +1,26 @@
+[versions]
+geoip2 = "5.3.0"
+junit = "5.14.4"
+logback = "1.6.1"
+minestom = "2026.10.07-26.2"
+opentelemetry = "1.68.0"
+shadow = "9.6.1"
+slf4j = "2.0.18"
+
+[libraries]
+geoip2 = { module = "com.maxmind.geoip2:geoip2", version.ref = "geoip2" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+minestom = { module = "net.minestom:minestom", version.ref = "minestom" }
+minestom-testing = { module = "net.minestom:testing", version.ref = "minestom" }
+opentelemetry-bom = { module = "io.opentelemetry:opentelemetry-bom", version.ref = "opentelemetry" }
+opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api" }
+opentelemetry-autoconfigure = { module = "io.opentelemetry:opentelemetry-sdk-extension-autoconfigure" }
+opentelemetry-exporter-otlp = { module = "io.opentelemetry:opentelemetry-exporter-otlp" }
+opentelemetry-sdk-testing = { module = "io.opentelemetry:opentelemetry-sdk-testing" }
+
+[plugins]
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
