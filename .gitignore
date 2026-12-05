@@ -1,0 +1,17 @@
+.claude/
+
+# Gradle
+.gradle/
+build/
+!src/**/build/
+
+# IDE
+.idea/
+*.iml
+out/
+.vscode/
+.kotlin/
+
+# Local secrets and geo data (DB-IP files are fetched at image build time)
+*.env
+*.mmdb
