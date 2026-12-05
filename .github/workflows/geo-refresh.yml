@@ -1,0 +1,67 @@
+name: geo-refresh
+
+# Monthly rebuild so the DB-IP Lite files in the image stay current. The Dockerfile resolves the current
+# month at build time; this workflow publishes that build under a monthly tag.
+
+on:
+  schedule:
+    - cron: "17 5 2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  meta:
+    name: Tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Derive the monthly tag
+        id: tag
+        run: echo "tag=geo-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+  java-context:
+    name: Docker context
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25.0.3"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Write the Docker context
+        run: ./gradlew dockerContext --max-workers=2
+
+      - name: Upload the Docker context
+        uses: actions/upload-artifact@v7
+        with:
+          name: lanius-context
+          path: build/docker-context
+          include-hidden-files: false
+          if-no-files-found: error
+
+  image:
+    name: Honeypot image
+    needs: [meta, java-context]
+    permissions:
+      contents: read
+      id-token: write   # keyless cosign signing
+    uses: OneLiteFeatherNET/workflows/.github/workflows/docker-publish.yml@v2.9.1
+    with:
+      image-name: "onelitefeather/lanius"
+      version: ${{ needs.meta.outputs.tag }}
+      context: "docker-context"
+      dockerfile: "docker-context/Dockerfile"
+      artifact-name: "lanius-context"
+    secrets: inherit
