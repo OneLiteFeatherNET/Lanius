@@ -3,6 +3,7 @@ package net.onelitefeather.lanius;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
 import net.minestom.server.network.player.PlayerConnection;
+import net.onelitefeather.lanius.traffic.ByteTally;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -11,26 +12,43 @@ import java.util.UUID;
 
 /**
  * One accepted connection. Every record carries its identifier, is stamped in emission order, and the
- * session writes exactly one disconnect record.
+ * session writes exactly one disconnect record. The byte totals of the socket are exported as the session runs
+ * and at close; the disconnect record carries exactly what was exported.
  */
 final class Session {
 
     private final UUID id;
-    private final PlayerConnection connection;
+    private final Object key;
+    private final String clientAddress;
+    private final ByteTally tally;
+    private final boolean probe;
     private final Clock clock;
     private final EventLog log;
+    private final Telemetry telemetry;
     private final Instant acceptedAt;
 
+    private PlayerConnection connection;
     private Instant lastRecordedAt;
     private Instant lastInputAt;
     private boolean admitted;
     private boolean closed;
+    private long exportedInbound;
+    private long exportedOutbound;
 
-    Session(UUID id, PlayerConnection connection, Clock clock, EventLog log) {
+    /**
+     * @param key     the object the registry finds the session by: the accepted channel, or the connection
+     * @param probe   whether this is the startup self-check's own connection; such a session writes nothing
+     */
+    Session(UUID id, Object key, String clientAddress, ByteTally tally, boolean probe,
+            Clock clock, EventLog log, Telemetry telemetry) {
         this.id = id;
-        this.connection = connection;
+        this.key = key;
+        this.clientAddress = clientAddress;
+        this.tally = tally;
+        this.probe = probe;
         this.clock = clock;
         this.log = log;
+        this.telemetry = telemetry;
         this.acceptedAt = clock.instant();
         this.lastInputAt = acceptedAt;
     }
@@ -39,8 +57,21 @@ final class Session {
         return id;
     }
 
-    PlayerConnection connection() {
+    Object key() {
+        return key;
+    }
+
+    boolean probe() {
+        return probe;
+    }
+
+    /** The connection of the session, or {@code null} until its handshake attached one. */
+    synchronized PlayerConnection connection() {
         return connection;
+    }
+
+    synchronized void attach(PlayerConnection connection) {
+        this.connection = connection;
     }
 
     synchronized Instant lastInputAt() {
@@ -68,24 +99,47 @@ final class Session {
 
     /** Writes one record of this session. Ignored once the session is closed. */
     synchronized void record(String event, Attributes fields) {
-        if (closed) {
+        if (closed || probe) {
             return;
         }
         write(event, fields);
     }
 
-    /** Writes the single disconnect record, with the time since the connection was accepted. */
+    /** Exports the bytes counted since the previous export to the counter. Called on the scheduler, every 200 ticks. */
+    synchronized void exportBytes() {
+        if (closed || probe) {
+            return;
+        }
+        exportDelta();
+    }
+
+    /** Exports the remaining bytes, then writes the single disconnect record with the session totals. */
     synchronized void close() {
         if (closed) {
             return;
         }
-        long durationMs = Duration.between(acceptedAt, clock.instant()).toMillis();
-        write("disconnect", Attributes.builder().put(Fields.DURATION_MS, durationMs).build());
+        if (!probe) {
+            exportDelta();
+            long durationMs = Duration.between(acceptedAt, clock.instant()).toMillis();
+            write("disconnect", Attributes.builder()
+                    .put(Fields.DURATION_MS, durationMs)
+                    .put(Fields.BYTES_IN, exportedInbound)
+                    .put(Fields.BYTES_OUT, exportedOutbound)
+                    .put(Fields.CLIENT_ADDRESS, clientAddress)
+                    .build());
+        }
         closed = true;
     }
 
     synchronized boolean isClosed() {
         return closed;
+    }
+
+    private void exportDelta() {
+        ByteTally.Delta delta = tally.takeDelta();
+        exportedInbound += delta.inbound();
+        exportedOutbound += delta.outbound();
+        telemetry.bytes(delta.inbound(), delta.outbound());
     }
 
     private void write(String event, Attributes fields) {

@@ -11,7 +11,7 @@ import io.opentelemetry.sdk.common.CompletableResultCode;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
-/** The six counters of the telemetry contract. Attribute values are bounded; nothing identifying is ever a label. */
+/** The seven counters of the telemetry contract. Attribute values are bounded; nothing identifying is ever a label. */
 final class Telemetry {
 
     static final String METER_NAME = "net.onelitefeather.lanius";
@@ -23,6 +23,7 @@ final class Telemetry {
     private static final AttributeKey<String> COMMAND = AttributeKey.stringKey("command");
     private static final AttributeKey<String> KIND = AttributeKey.stringKey("kind");
     private static final AttributeKey<String> SOURCE = AttributeKey.stringKey("source");
+    private static final AttributeKey<String> DIRECTION = AttributeKey.stringKey("direction");
 
     private final OpenTelemetry otel;
     private final LongCounter handshakes;
@@ -31,6 +32,7 @@ final class Telemetry {
     private final LongCounter commands;
     private final LongCounter chatMessages;
     private final LongCounter payloads;
+    private final LongCounter bytes;
 
     Telemetry(OpenTelemetry otel) {
         this.otel = otel;
@@ -41,6 +43,7 @@ final class Telemetry {
         this.commands = meter.counterBuilder("lanius.commands").build();
         this.chatMessages = meter.counterBuilder("lanius.chat_messages").build();
         this.payloads = meter.counterBuilder("lanius.payloads").build();
+        this.bytes = meter.counterBuilder("lanius.bytes").build();
     }
 
     void handshake(String intent, int protocolVersion, String country) {
@@ -72,6 +75,16 @@ final class Telemetry {
                 .put(KIND, kind.contractName())
                 .put(SOURCE, source.contractName())
                 .build());
+    }
+
+    /** Adds the payload bytes of one session's delta. No unit is set, so the Mimir series is lanius_bytes_total. */
+    void bytes(long inbound, long outbound) {
+        if (inbound > 0) {
+            bytes.add(inbound, Attributes.builder().put(DIRECTION, "in").build());
+        }
+        if (outbound > 0) {
+            bytes.add(outbound, Attributes.builder().put(DIRECTION, "out").build());
+        }
     }
 
     /** Pushes buffered metrics and log records; returns false if they did not leave within the timeout. */

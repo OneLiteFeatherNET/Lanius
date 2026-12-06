@@ -24,6 +24,8 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     // Minestom checks its own test mode (synchronous player creation, no registry lock-down) through this flag.
     systemProperty("minestom.inside-test", "true")
+    // The byte counting delegates to the JDK's internal default selector provider (see CountingSelectorProvider).
+    jvmArgs("--add-exports=java.base/sun.nio.ch=ALL-UNNAMED")
 }
 
 dependencies {
@@ -47,6 +49,7 @@ val mainClassName = "net.onelitefeather.lanius.Main"
 
 application {
     mainClass.set(mainClassName)
+    applicationDefaultJvmArgs = listOf("--add-exports=java.base/sun.nio.ch=ALL-UNNAMED")
 }
 
 // The plain jar must not share the fat jar's file name, or shadow reads its own output as input.

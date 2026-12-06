@@ -22,11 +22,27 @@ class TelemetryTest {
             .build());
 
     @Test
-    void exportsExactlySixCountersWithContractNames() {
+    void exportsExactlySevenCountersWithContractNames() {
         recordOneOfEverything();
 
         assertEquals(Set.of("lanius.handshakes", "lanius.logins", "lanius.client_brands",
-                "lanius.commands", "lanius.chat_messages", "lanius.payloads"), metricNames());
+                "lanius.commands", "lanius.chat_messages", "lanius.payloads", "lanius.bytes"), metricNames());
+    }
+
+    @Test
+    void bytesCounterHasNoUnitAndOnlyTheDirectionAttribute() {
+        telemetry.bytes(3, 5);
+
+        assertEquals(Set.of("direction"), attributeKeys("lanius.bytes"), "lanius.bytes must carry only direction");
+        assertEquals(Set.of(""), units("lanius.bytes"), "lanius.bytes must have an empty unit");
+    }
+
+    @Test
+    void bytesCounterSplitsTheTwoDirections() {
+        telemetry.bytes(3, 5);
+
+        assertEquals(3L, sum("lanius.bytes", "direction", "in"), "inbound bytes must be series direction=in");
+        assertEquals(5L, sum("lanius.bytes", "direction", "out"), "outbound bytes must be series direction=out");
     }
 
     @Test
@@ -78,6 +94,23 @@ class TelemetryTest {
         telemetry.command("pl");
         telemetry.chatMessage();
         telemetry.payload(PayloadKind.URL, PayloadSource.CHAT);
+        telemetry.bytes(1, 1);
+    }
+
+    private Set<String> units(String metric) {
+        return reader.collectAllMetrics().stream()
+                .filter(m -> m.getName().equals(metric))
+                .map(MetricData::getUnit)
+                .collect(Collectors.toSet());
+    }
+
+    private long sum(String metric, String key, String value) {
+        return reader.collectAllMetrics().stream()
+                .filter(m -> m.getName().equals(metric))
+                .flatMap(m -> m.getLongSumData().getPoints().stream())
+                .filter(p -> value.equals(p.getAttributes().get(io.opentelemetry.api.common.AttributeKey.stringKey(key))))
+                .mapToLong(p -> p.getValue())
+                .sum();
     }
 
     private Set<String> metricNames() {
