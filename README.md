@@ -39,6 +39,7 @@ Metrics (OpenTelemetry counters, exported over OTLP):
 | `lanius.commands` | `command` (allowlisted name or `other`) |
 | `lanius.chat_messages` | none |
 | `lanius.payloads` | `kind` (jndi, url, oversized), `source` (username, chat, command, server_address) |
+| `lanius.bytes` | `direction` (in, out); no unit, so Mimir has `lanius_bytes_total` |
 
 Metric attributes never carry an address, a username, a session identifier, raw text or an operator identifier.
 
@@ -48,6 +49,40 @@ connection, so that the records of one connection can be replayed in order. `dis
 `lanius.duration_ms`. Records carry `client.address`, `lanius.username`, `lanius.client_brand`,
 `lanius.server_address` and `lanius.text` (chat or command text, truncated to 256 characters) where they apply, plus
 `geo.country`, `geo.asn` and `geo.as_org` when a geo file knows the address.
+
+Every accepted TCP connection writes exactly one `disconnect` record, including connections that never handshake.
+It carries `lanius.duration_ms`, `lanius.bytes_in`, `lanius.bytes_out` (long) and `client.address`, the source address
+of the socket. The address equals the one of the connection's `handshake` record.
+
+## Traffic
+
+Lanius counts the payload bytes that each accepted socket reads and writes, from accept on, including connections that
+end during the handshake or login. The count is taken at the socket by a JDK `SelectorProvider`
+(`CountingSelectorProvider`), which wraps the server socket that Minestom opens; Minestom is not changed. At startup a
+self-check runs a status exchange over loopback and refuses to start if the counting does not apply.
+
+`lanius.bytes` is updated about every 10 seconds while a session is open, and the rest at close. The uplink share of
+the honeypot on a 1 Gbit/s link, per direction, is:
+
+```
+sum(rate(lanius_bytes_total{direction="out"}[5m])) * 8 / 1e9    # uplink share
+sum(rate(lanius_bytes_total{direction="in"}[5m])) * 8 / 1e9     # downlink share
+```
+
+The sum of both directions, `sum(rate(lanius_bytes_total[5m])) * 8 / 1e9`, is the total load, not the utilisation of
+one direction. The numbers are estimates with these limits:
+
+- They are payload bytes of the Minecraft stream, as the socket delivers them. TCP and IP headers (about 40 to 60
+  bytes per segment) are not included, so small packets are underestimated against wire usage.
+- TCP retransmissions, SYN, FIN and ACK segments without payload are not included.
+- Traffic dropped before `accept`, for example by the rate limit at the edge or by the kernel under a SYN flood, is
+  not included. The figure is a lower bound for the traffic that reached the honeypot.
+- Each replica counts its own sockets; `sum` covers all replicas that run. A restart resets a replica's counter.
+
+Traffic per client is a log attribute (`disconnect.client.address` with `lanius.bytes_in` and `lanius.bytes_out`), not a
+metric label.
+
+The JVM needs `--add-exports=java.base/sun.nio.ch=ALL-UNNAMED`. The image and the Gradle test and run tasks set it.
 
 Every login attempt gets one `login` record, written when its LoginStart packet arrives and before the client is
 refused or admitted, whatever its protocol version. `lanius.username` is the name as the client sent it, truncated to

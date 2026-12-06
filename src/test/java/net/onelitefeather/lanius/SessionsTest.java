@@ -1,12 +1,17 @@
 package net.onelitefeather.lanius;
 
+import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
 import io.opentelemetry.sdk.logs.data.LogRecordData;
 import io.opentelemetry.sdk.logs.export.SimpleLogRecordProcessor;
 import io.opentelemetry.sdk.testing.exporter.InMemoryLogRecordExporter;
+import net.onelitefeather.lanius.traffic.ByteTally;
+import net.onelitefeather.lanius.traffic.FakeSelectorProvider;
+import net.onelitefeather.lanius.traffic.FakeSocketChannel;
 import org.junit.jupiter.api.Test;
 
+import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -31,19 +36,75 @@ class SessionsTest {
             .getSdkLoggerProvider()
             .get("net.onelitefeather.lanius"));
     private final MutableClock clock = new MutableClock(START);
+    private final BytesProbe bytes = new BytesProbe();
     private final Deque<UUID> ids = new ArrayDeque<>(List.of(
             UUID.fromString("00000000-0000-4000-8000-000000000001"),
             UUID.fromString("00000000-0000-4000-8000-000000000002"),
             UUID.fromString("00000000-0000-4000-8000-000000000003")));
 
     @Test
-    void twoConnectionsGetDifferentIdentifiers() {
+    void acceptCreatesASessionWithTheSuppliedIdentifierAndAcceptInstant() {
         Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        Runnable closed = sessions.accepted(socket("198.51.100.1"), address("198.51.100.1"), new ByteTally());
 
-        Session first = sessions.forConnection(new FakeConnection("198.51.100.1"));
-        Session second = sessions.forConnection(new FakeConnection("198.51.100.1"));
+        clock.advance(Duration.ofMillis(1_500));
+        closed.run();
 
-        assertFalse(first.id().equals(second.id()));
+        Attributes record = onlyDisconnect();
+        assertEquals("00000000-0000-4000-8000-000000000001", record.get(Fields.SESSION_ID),
+                "the session takes its identifier from the injected supplier");
+        assertEquals(1_500L, record.get(Fields.DURATION_MS), "the duration runs from the accept instant of the injected clock");
+    }
+
+    @Test
+    void acceptRecordsTheSocketsAddressAsClientAddress() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        Runnable closed = sessions.accepted(socket("198.51.100.9"), address("198.51.100.9"), new ByteTally());
+
+        closed.run();
+
+        assertEquals("198.51.100.9", onlyDisconnect().get(Fields.CLIENT_ADDRESS),
+                "client.address must be the source address of the accepted socket");
+    }
+
+    @Test
+    void twoAcceptsGetDifferentIdentifiers() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        Runnable first = sessions.accepted(socket("198.51.100.1"), address("198.51.100.1"), new ByteTally());
+        Runnable second = sessions.accepted(socket("198.51.100.1"), address("198.51.100.1"), new ByteTally());
+
+        first.run();
+        second.run();
+
+        List<LogRecordData> records = exporter.getFinishedLogRecordItems();
+        assertFalse(records.get(0).getAttributes().get(Fields.SESSION_ID)
+                .equals(records.get(1).getAttributes().get(Fields.SESSION_ID)), "two connections must not share a session");
+    }
+
+    @Test
+    void neverHandshakingConnectionGetsOneDisconnectRecordWithItsBytes() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        ByteTally tally = new ByteTally();
+        Runnable closed = sessions.accepted(socket("198.51.100.1"), address("198.51.100.1"), tally);
+        tally.addInbound(4_096);
+
+        closed.run();
+
+        Attributes record = onlyDisconnect();
+        assertEquals(4_096L, record.get(Fields.BYTES_IN), "bytes of a connection that never handshakes must be recorded");
+        assertEquals("198.51.100.1", record.get(Fields.CLIENT_ADDRESS));
+        assertEquals(4_096L, bytes.exported("in"), "and counted");
+    }
+
+    @Test
+    void closingAnAcceptedSessionTwiceWritesOneRecord() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        Runnable closed = sessions.accepted(socket("198.51.100.1"), address("198.51.100.1"), new ByteTally());
+
+        closed.run();
+        closed.run();
+
+        assertEquals(1, exporter.getFinishedLogRecordItems().size());
     }
 
     @Test
@@ -124,7 +185,71 @@ class SessionsTest {
         assertEquals(1, exporter.getFinishedLogRecordItems().size());
     }
 
+    @Test
+    void exportBytesCountsEveryOpenSessionOnce() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        ByteTally first = new ByteTally();
+        ByteTally second = new ByteTally();
+        sessions.accepted(socket("198.51.100.1"), address("198.51.100.1"), first);
+        sessions.accepted(socket("198.51.100.2"), address("198.51.100.2"), second);
+        first.addInbound(10);
+        second.addInbound(20);
+
+        sessions.exportBytes();
+        sessions.exportBytes();
+
+        assertEquals(30L, bytes.exported("in"), "each open session contributes its bytes once, however often it is exported");
+    }
+
+    @Test
+    void closeAllWritesOneRecordPerOpenSession() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        sessions.accepted(socket("198.51.100.1"), address("198.51.100.1"), new ByteTally());
+        sessions.accepted(socket("198.51.100.2"), address("198.51.100.2"), new ByteTally());
+
+        sessions.closeAll();
+
+        assertEquals(2, exporter.getFinishedLogRecordItems().size(), "shutdown must end every session with its record");
+    }
+
+    @Test
+    void silentSocketIsClosedByTheIdleTimeoutWithOneRecordWithItsBytes() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        FakeSocketChannel socket = socket("198.51.100.1");
+        ByteTally tally = new ByteTally();
+        sessions.accepted(socket, address("198.51.100.1"), tally);
+        tally.addInbound(4_096);
+
+        clock.advance(Duration.ofSeconds(59));
+        sessions.sweep();
+        assertTrue(socket.isOpen(), "a socket must stay open before the idle timeout");
+
+        clock.advance(Duration.ofSeconds(1));
+        sessions.sweep();
+        sessions.sweep();
+
+        assertFalse(socket.isOpen(), "a socket that never handshakes must be closed by the idle sweep");
+        Attributes record = onlyDisconnect();
+        assertEquals(4_096L, record.get(Fields.BYTES_IN), "the record must carry the bytes received before the silence");
+        assertEquals("198.51.100.1", record.get(Fields.CLIENT_ADDRESS));
+    }
+
+    private Attributes onlyDisconnect() {
+        List<LogRecordData> records = exporter.getFinishedLogRecordItems();
+        assertEquals(1, records.size(), "exactly one record must be written for the session");
+        assertEquals("disconnect", records.get(0).getAttributes().get(Fields.EVENT));
+        return records.get(0).getAttributes();
+    }
+
+    private static FakeSocketChannel socket(String ip) {
+        return new FakeSocketChannel(new FakeSelectorProvider(), address(ip));
+    }
+
+    private static InetSocketAddress address(String ip) {
+        return new InetSocketAddress(ip, 40_000);
+    }
+
     private Sessions sessions(int cap, Duration idle) {
-        return new Sessions(clock, ids::pop, log, idle, cap);
+        return new Sessions(clock, ids::pop, log, bytes.telemetry, idle, cap);
     }
 }

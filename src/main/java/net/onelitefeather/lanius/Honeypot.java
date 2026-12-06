@@ -53,6 +53,7 @@ final class Honeypot {
     private static final String BRAND_CHANNEL = "minecraft:brand";
     private static final int ADDRESS_LIMIT = 255;
     private static final int TEXT_LIMIT = 256;
+    private static final int BYTE_EXPORT_TICKS = 200;
     private static final int BRAND_LIMIT = 64;
 
     private final ServerProcess process;
@@ -67,7 +68,7 @@ final class Honeypot {
         this.config = config;
         this.telemetry = telemetry;
         this.geo = geo;
-        this.sessions = new Sessions(clock, ids, log, config.idleTimeout(), config.maxPlayers());
+        this.sessions = new Sessions(clock, ids, log, telemetry, config.idleTimeout(), config.maxPlayers());
     }
 
     void start() {
@@ -88,6 +89,12 @@ final class Honeypot {
         events.addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));
 
         process.scheduler().buildTask(sessions::sweep).repeat(TaskSchedule.tick(1)).schedule();
+        process.scheduler().buildTask(sessions::exportBytes).repeat(TaskSchedule.tick(BYTE_EXPORT_TICKS)).schedule();
+    }
+
+    /** Observes every accepted socket: the sessions are created there, and the sockets are counted through it. */
+    Sessions accepts() {
+        return sessions;
     }
 
     /** Stops accepting connections and closes every open session, so each writes its disconnect record. */
@@ -99,6 +106,23 @@ final class Honeypot {
     private void onHandshake(ClientHandshakePacket packet, PlayerConnection connection) {
         Session session = sessions.forConnection(connection);
         sessions.touch(session);
+        if (!session.probe()) {
+            recordHandshake(session, connection, packet);
+        }
+
+        if (packet.serverAddress().length() > ADDRESS_LIMIT) {
+            connection.disconnect();
+            return;
+        }
+        boolean login = packet.intent() != ClientHandshakePacket.Intent.STATUS;
+        if (login && packet.protocolVersion() != MinecraftServer.PROTOCOL_VERSION) {
+            // The LoginStart is read from its raw frame by LoginStartOverride; the refusal follows its record.
+            return;
+        }
+        HandshakeListener.listener(packet, connection);
+    }
+
+    private void recordHandshake(Session session, PlayerConnection connection, ClientHandshakePacket packet) {
         String intent = intentName(packet.intent());
         Geo located = geoOf(connection);
 
@@ -111,17 +135,6 @@ final class Honeypot {
                 .put(Fields.SERVER_PORT, (long) packet.serverPort())
                 .build()));
         recordPayloads(session, packet.serverAddress(), PayloadSource.SERVER_ADDRESS);
-
-        if (packet.serverAddress().length() > ADDRESS_LIMIT) {
-            connection.disconnect();
-            return;
-        }
-        boolean login = packet.intent() != ClientHandshakePacket.Intent.STATUS;
-        if (login && packet.protocolVersion() != MinecraftServer.PROTOCOL_VERSION) {
-            // The LoginStart is read from its raw frame by LoginStartOverride; the refusal follows its record.
-            return;
-        }
-        HandshakeListener.listener(packet, connection);
     }
 
     /** Every LoginStart is an attempt: it is recorded once, before the client is refused or admitted. */

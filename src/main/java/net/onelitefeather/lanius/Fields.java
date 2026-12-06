@@ -10,6 +10,8 @@ final class Fields {
     static final AttributeKey<String> EVENT = AttributeKey.stringKey("lanius.event");
     static final AttributeKey<String> SESSION_ID = AttributeKey.stringKey("lanius.session_id");
     static final AttributeKey<Long> DURATION_MS = AttributeKey.longKey("lanius.duration_ms");
+    static final AttributeKey<Long> BYTES_IN = AttributeKey.longKey("lanius.bytes_in");
+    static final AttributeKey<Long> BYTES_OUT = AttributeKey.longKey("lanius.bytes_out");
     static final AttributeKey<String> CLIENT_ADDRESS = AttributeKey.stringKey("client.address");
     static final AttributeKey<String> INTENT = AttributeKey.stringKey("lanius.intent");
     static final AttributeKey<Long> PROTOCOL_VERSION = AttributeKey.longKey("lanius.protocol_version");

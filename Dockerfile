@@ -44,4 +44,5 @@ ENV LANIUS_GEO_COUNTRY_DB=/opt/lanius/geo/dbip-country-lite.mmdb \
 # Writes nothing to disk; the JVM's temporary directory is /tmp, which the runtime mounts as tmpfs.
 USER 10001:10001
 EXPOSE 25565
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/opt/lanius/app.jar"]
+# --add-exports lets CountingSelectorProvider reach the JDK's default selector provider (byte counting).
+ENTRYPOINT ["java", "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED", "-XX:MaxRAMPercentage=75", "-jar", "/opt/lanius/app.jar"]
