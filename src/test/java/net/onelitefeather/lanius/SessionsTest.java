@@ -234,6 +234,63 @@ class SessionsTest {
         assertEquals("198.51.100.1", record.get(Fields.CLIENT_ADDRESS));
     }
 
+    @Test
+    void acceptFromAnInternalAddressWritesNoDisconnectRecord() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        Runnable closed = sessions.accepted(socket("10.0.0.5"), address("10.0.0.5"), new ByteTally());
+
+        closed.run();
+
+        assertEquals(0, exporter.getFinishedLogRecordItems().size(),
+                "a connection from a private address must not produce a disconnect record");
+    }
+
+    @Test
+    void acceptFromAPublicAddressWritesADisconnectRecord() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        Runnable closed = sessions.accepted(socket("203.0.113.7"), address("203.0.113.7"), new ByteTally());
+
+        closed.run();
+
+        assertEquals("203.0.113.7", onlyDisconnect().get(Fields.CLIENT_ADDRESS));
+    }
+
+    @Test
+    void internalConnectionCountsNoBytes() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        ByteTally tally = new ByteTally();
+        Runnable closed = sessions.accepted(socket("10.0.0.5"), address("10.0.0.5"), tally);
+        tally.addInbound(4_096);
+
+        sessions.exportBytes();
+        closed.run();
+
+        assertEquals(0L, bytes.exported("in"), "bytes of an internal connection must not reach the byte counter");
+    }
+
+    @Test
+    void internalConnectionTakesNoPlayerSlot() {
+        Sessions sessions = sessions(1, Duration.ofSeconds(60));
+        Session internal = sessions.forConnection(new FakeConnection("10.0.0.5"));
+        Session public1 = sessions.forConnection(new FakeConnection("203.0.113.7"));
+
+        assertTrue(sessions.admit(internal));
+        assertTrue(sessions.admit(public1), "an internal connection must not use up the player cap");
+    }
+
+    @Test
+    void silentInternalConnectionIsStillKickedByTheIdleTimeoutWithoutRecord() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        FakeConnection connection = new FakeConnection("10.0.0.5");
+        sessions.forConnection(connection);
+
+        clock.advance(Duration.ofSeconds(60));
+        sessions.sweep();
+
+        assertFalse(connection.isOnline(), "an idle internal connection must still be ended, or it would hang");
+        assertEquals(0, exporter.getFinishedLogRecordItems().size());
+    }
+
     private Attributes onlyDisconnect() {
         List<LogRecordData> records = exporter.getFinishedLogRecordItems();
         assertEquals(1, records.size(), "exactly one record must be written for the session");

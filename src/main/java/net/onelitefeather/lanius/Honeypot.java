@@ -38,6 +38,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.time.Clock;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -64,11 +65,16 @@ final class Honeypot {
 
     Honeypot(ServerProcess process, LaniusConfig config, Clock clock, Supplier<UUID> ids,
              Telemetry telemetry, EventLog log, GeoLookup geo) {
+        this(process, config, clock, ids, telemetry, log, geo, SourceAddress::isPublic);
+    }
+
+    Honeypot(ServerProcess process, LaniusConfig config, Clock clock, Supplier<UUID> ids,
+             Telemetry telemetry, EventLog log, GeoLookup geo, Predicate<SocketAddress> publicSource) {
         this.process = process;
         this.config = config;
         this.telemetry = telemetry;
         this.geo = geo;
-        this.sessions = new Sessions(clock, ids, log, telemetry, config.idleTimeout(), config.maxPlayers());
+        this.sessions = new Sessions(clock, ids, log, telemetry, config.idleTimeout(), config.maxPlayers(), publicSource);
     }
 
     void start() {
@@ -106,7 +112,7 @@ final class Honeypot {
     private void onHandshake(ClientHandshakePacket packet, PlayerConnection connection) {
         Session session = sessions.forConnection(connection);
         sessions.touch(session);
-        if (!session.probe()) {
+        if (!session.silent()) {
             recordHandshake(session, connection, packet);
         }
 
@@ -190,7 +196,9 @@ final class Honeypot {
             player.kick(SERVER_FULL);
             return;
         }
-        telemetry.login(located.countryOrUnknown());
+        if (!session.silent()) {
+            telemetry.login(located.countryOrUnknown());
+        }
         event.setSpawningInstance(voidWorld);
     }
 
@@ -212,7 +220,9 @@ final class Honeypot {
         String counted = CommandNormalizer.normalize(raw);
         boolean secret = name.equals("login") || name.equals("l") || name.equals("register") || name.equals("reg");
 
-        telemetry.command(counted);
+        if (!session.silent()) {
+            telemetry.command(counted);
+        }
         session.record("command", Attributes.builder()
                 .put(Fields.COMMAND, counted)
                 .put(Fields.TEXT, secret ? name : truncate(raw, TEXT_LIMIT))
@@ -228,7 +238,9 @@ final class Honeypot {
         sessions.touch(session);
         String text = event.getRawMessage();
 
-        telemetry.chatMessage();
+        if (!session.silent()) {
+            telemetry.chatMessage();
+        }
         session.record("chat", Attributes.builder().put(Fields.TEXT, truncate(text, TEXT_LIMIT)).build());
         recordPayloads(session, text, PayloadSource.CHAT);
 
@@ -243,7 +255,9 @@ final class Honeypot {
         sessions.touch(session);
         String raw = ClientBrand.decode(event.getMessage());
 
-        telemetry.clientBrand(BrandNormalizer.normalize(raw));
+        if (!session.silent()) {
+            telemetry.clientBrand(BrandNormalizer.normalize(raw));
+        }
         session.record("client_brand", Attributes.builder()
                 .put(Fields.CLIENT_BRAND, truncate(raw, BRAND_LIMIT))
                 .build());
@@ -260,6 +274,9 @@ final class Honeypot {
     }
 
     private void recordPayloads(Session session, String text, PayloadSource source) {
+        if (session.silent()) {
+            return;
+        }
         for (PayloadKind kind : PayloadDetector.detect(text)) {
             telemetry.payload(kind, source);
             session.record("payload", Attributes.builder()

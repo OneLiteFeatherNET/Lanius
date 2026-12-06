@@ -10,10 +10,12 @@ import io.opentelemetry.sdk.testing.exporter.InMemoryLogRecordExporter;
 import io.opentelemetry.sdk.testing.exporter.InMemoryMetricReader;
 import net.minestom.testing.Env;
 
+import java.net.SocketAddress;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
@@ -32,7 +34,15 @@ final class HoneypotFixture {
         this(env, LaniusConfig.from(Map.of()), GeoLookup.NONE);
     }
 
+    /**
+     * In-process players connect from localhost, which is an internal source. They are treated as public here, so
+     * that these tests exercise the recording; the source filter itself is covered by its own tests.
+     */
     HoneypotFixture(Env env, LaniusConfig config, GeoLookup geo) {
+        this(env, config, geo, remote -> true);
+    }
+
+    HoneypotFixture(Env env, LaniusConfig config, GeoLookup geo, Predicate<SocketAddress> publicSource) {
         OpenTelemetrySdk otel = OpenTelemetrySdk.builder()
                 .setLoggerProvider(SdkLoggerProvider.builder()
                         .addLogRecordProcessor(SimpleLogRecordProcessor.create(logs))
@@ -42,7 +52,7 @@ final class HoneypotFixture {
         Telemetry telemetry = new Telemetry(otel);
         EventLog log = new EventLog(otel.getLogsBridge().get(Telemetry.METER_NAME));
         this.honeypot = new Honeypot(env.process(), config, clock,
-                () -> new UUID(0L, ids.incrementAndGet()), telemetry, log, geo);
+                () -> new UUID(0L, ids.incrementAndGet()), telemetry, log, geo, publicSource);
         honeypot.start();
     }
 

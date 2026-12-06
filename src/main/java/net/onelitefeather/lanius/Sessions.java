@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -35,17 +36,25 @@ final class Sessions implements AcceptObserver {
     private final Telemetry telemetry;
     private final Duration idleTimeout;
     private final int playerCap;
+    private final Predicate<SocketAddress> publicSource;
     private final Map<Object, Session> byKey = new ConcurrentHashMap<>();
     private final Object admissionLock = new Object();
     private int admittedCount;
 
     Sessions(Clock clock, Supplier<UUID> ids, EventLog log, Telemetry telemetry, Duration idleTimeout, int playerCap) {
+        this(clock, ids, log, telemetry, idleTimeout, playerCap, SourceAddress::isPublic);
+    }
+
+    /** @param publicSource decides which source addresses are recorded; the server uses {@link SourceAddress#isPublic} */
+    Sessions(Clock clock, Supplier<UUID> ids, EventLog log, Telemetry telemetry, Duration idleTimeout, int playerCap,
+             Predicate<SocketAddress> publicSource) {
         this.clock = clock;
         this.ids = ids;
         this.log = log;
         this.telemetry = telemetry;
         this.idleTimeout = idleTimeout;
         this.playerCap = playerCap;
+        this.publicSource = publicSource;
     }
 
     /** Called on the accept thread: creates the session of the socket, before any read of it. */
@@ -73,8 +82,14 @@ final class Sessions implements AcceptObserver {
         session.touch(clock.instant());
     }
 
-    /** Admits the session if the cap has room. Returns true when it is admitted (now or before). */
+    /**
+     * Admits the session if the cap has room. Returns true when it is admitted (now or before). A silent session
+     * is served regardless of the cap and takes no slot, so it is never released.
+     */
     boolean admit(Session session) {
+        if (session.silent()) {
+            return true;
+        }
         synchronized (admissionLock) {
             if (session.admitted()) {
                 return true;
@@ -160,9 +175,14 @@ final class Sessions implements AcceptObserver {
         }
     }
 
+    /**
+     * The one place a session is made. The self-check's own connection and any connection from an internal source
+     * are silent: they are served and swept like the others, but write, count and admit nothing.
+     */
     private Session create(Object key, SocketAddress remote, ByteTally tally) {
         boolean probe = SelfCheck.claims(remote, tally);
-        return new Session(ids.get(), key, addressOf(remote), tally, probe, clock, log, telemetry);
+        boolean silent = probe || !publicSource.test(remote);
+        return new Session(ids.get(), key, addressOf(remote), tally, silent, clock, log, telemetry);
     }
 
     private static Object keyOf(PlayerConnection connection) {

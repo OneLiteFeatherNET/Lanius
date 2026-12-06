@@ -21,7 +21,7 @@ final class Session {
     private final Object key;
     private final String clientAddress;
     private final ByteTally tally;
-    private final boolean probe;
+    private final boolean silent;
     private final Clock clock;
     private final EventLog log;
     private final Telemetry telemetry;
@@ -37,15 +37,16 @@ final class Session {
 
     /**
      * @param key     the object the registry finds the session by: the accepted channel, or the connection
-     * @param probe   whether this is the startup self-check's own connection; such a session writes nothing
+     * @param silent  whether the connection is the startup self-check's own or comes from an internal address;
+     *                such a session writes no record, counts no bytes and takes no player slot
      */
-    Session(UUID id, Object key, String clientAddress, ByteTally tally, boolean probe,
+    Session(UUID id, Object key, String clientAddress, ByteTally tally, boolean silent,
             Clock clock, EventLog log, Telemetry telemetry) {
         this.id = id;
         this.key = key;
         this.clientAddress = clientAddress;
         this.tally = tally;
-        this.probe = probe;
+        this.silent = silent;
         this.clock = clock;
         this.log = log;
         this.telemetry = telemetry;
@@ -61,8 +62,8 @@ final class Session {
         return key;
     }
 
-    boolean probe() {
-        return probe;
+    boolean silent() {
+        return silent;
     }
 
     /** The connection of the session, or {@code null} until its handshake attached one. */
@@ -99,7 +100,7 @@ final class Session {
 
     /** Writes one record of this session. Ignored once the session is closed. */
     synchronized void record(String event, Attributes fields) {
-        if (closed || probe) {
+        if (closed || silent) {
             return;
         }
         write(event, fields);
@@ -107,7 +108,7 @@ final class Session {
 
     /** Exports the bytes counted since the previous export to the counter. Called on the scheduler, every 200 ticks. */
     synchronized void exportBytes() {
-        if (closed || probe) {
+        if (closed || silent) {
             return;
         }
         exportDelta();
@@ -118,7 +119,7 @@ final class Session {
         if (closed) {
             return;
         }
-        if (!probe) {
+        if (!silent) {
             exportDelta();
             long durationMs = Duration.between(acceptedAt, clock.instant()).toMillis();
             write("disconnect", Attributes.builder()
