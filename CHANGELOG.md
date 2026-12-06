@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.1.0...v1.2.0) (2026-12-06)
+
+
+### Features
+
+* **honeypot:** measure traffic per connection ([#9](https://github.com/OneLiteFeatherNET/Lanius/issues/9)) ([4cd2f4c](https://github.com/OneLiteFeatherNET/Lanius/commit/4cd2f4caf3fb5e9fab7e2599561bcd1f54d2508c))
+
 ## [1.1.0](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.0.0...v1.1.0) (2026-12-06)
 
 
