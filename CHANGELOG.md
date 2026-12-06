@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.1.0](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.0.0...v1.1.0) (2026-12-06)
+
+
+### Features
+
+* **honeypot:** record usernames and client uuids of every login attempt ([#8](https://github.com/OneLiteFeatherNET/Lanius/issues/8)) ([51266f0](https://github.com/OneLiteFeatherNET/Lanius/commit/51266f077daf606edda677d38b13e61c15b8d841))
+
+
+### Documentation
+
+* **openspec:** propose measure-connection-traffic ([#7](https://github.com/OneLiteFeatherNET/Lanius/issues/7)) ([444023f](https://github.com/OneLiteFeatherNET/Lanius/commit/444023f556f0b59bb0dab5d79cdb93b436d264fb))
+* **openspec:** propose record-login-identity ([#5](https://github.com/OneLiteFeatherNET/Lanius/issues/5)) ([04b7cf3](https://github.com/OneLiteFeatherNET/Lanius/commit/04b7cf3bc193a3c5f9df545283b46953ca2d6f0c))
+
 ## 1.0.0 (2026-12-05)
 
 
