@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.2.0...v1.2.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **honeypot:** ignore connections from internal addresses ([#11](https://github.com/OneLiteFeatherNET/Lanius/issues/11)) ([483acd8](https://github.com/OneLiteFeatherNET/Lanius/commit/483acd80465f24255090990d2119952f88ce3c97))
+
 ## [1.2.0](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.1.0...v1.2.0) (2026-12-06)
 
 
