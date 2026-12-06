@@ -7,8 +7,10 @@ import net.onelitefeather.lanius.traffic.AcceptObserver;
 import net.onelitefeather.lanius.traffic.ByteTally;
 import net.onelitefeather.lanius.traffic.SelfCheck;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.nio.channels.Channel;
 import java.nio.channels.SocketChannel;
 import java.time.Clock;
 import java.time.Duration;
@@ -103,20 +105,44 @@ final class Sessions implements AcceptObserver {
         byKey.remove(session.key(), session);
     }
 
-    /** Called once per server tick. Ends sessions whose connection is gone and kicks the ones that went silent. */
+    /**
+     * Called once per server tick. Ends sessions whose connection is gone and kicks the ones that went silent.
+     * A socket that never handshakes is silent from its accept on: it is closed by the same idle timeout.
+     */
     void sweep() {
         Instant now = clock.instant();
         for (Session session : List.copyOf(byKey.values())) {
             PlayerConnection connection = session.connection();
             if (connection == null) {
-                // Not handshaked yet: the close of its socket ends the session.
+                if (idle(session, now)) {
+                    closeSocket(session);
+                    close(session);
+                }
                 continue;
             }
             if (!connection.isOnline()) {
                 close(session);
-            } else if (Duration.between(session.lastInputAt(), now).compareTo(idleTimeout) >= 0) {
+            } else if (idle(session, now)) {
                 connection.kick(IDLE_TIMEOUT);
                 close(session);
+            }
+        }
+    }
+
+    private boolean idle(Session session, Instant now) {
+        return Duration.between(session.lastInputAt(), now).compareTo(idleTimeout) >= 0;
+    }
+
+    /**
+     * Closes the accepted socket of a session. Closing the counting channel ends the session through its close
+     * action; the explicit close that follows is then a no-op. A failing close still leaves the session to be ended.
+     */
+    private static void closeSocket(Session session) {
+        if (session.key() instanceof Channel socket) {
+            try {
+                socket.close();
+            } catch (IOException e) {
+                // The socket is being dropped anyway; the session is ended by the caller.
             }
         }
     }

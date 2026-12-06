@@ -212,6 +212,28 @@ class SessionsTest {
         assertEquals(2, exporter.getFinishedLogRecordItems().size(), "shutdown must end every session with its record");
     }
 
+    @Test
+    void silentSocketIsClosedByTheIdleTimeoutWithOneRecordWithItsBytes() {
+        Sessions sessions = sessions(20, Duration.ofSeconds(60));
+        FakeSocketChannel socket = socket("198.51.100.1");
+        ByteTally tally = new ByteTally();
+        sessions.accepted(socket, address("198.51.100.1"), tally);
+        tally.addInbound(4_096);
+
+        clock.advance(Duration.ofSeconds(59));
+        sessions.sweep();
+        assertTrue(socket.isOpen(), "a socket must stay open before the idle timeout");
+
+        clock.advance(Duration.ofSeconds(1));
+        sessions.sweep();
+        sessions.sweep();
+
+        assertFalse(socket.isOpen(), "a socket that never handshakes must be closed by the idle sweep");
+        Attributes record = onlyDisconnect();
+        assertEquals(4_096L, record.get(Fields.BYTES_IN), "the record must carry the bytes received before the silence");
+        assertEquals("198.51.100.1", record.get(Fields.CLIENT_ADDRESS));
+    }
+
     private Attributes onlyDisconnect() {
         List<LogRecordData> records = exporter.getFinishedLogRecordItems();
         assertEquals(1, records.size(), "exactly one record must be written for the session");

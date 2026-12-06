@@ -13,6 +13,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /** Byte export and the attachment of connections, driven by Env ticks; sockets are fakes, nothing is opened. */
 @EnvTest
@@ -101,6 +102,41 @@ class HoneypotTrafficTest {
         Attributes disconnect = fixture.records("disconnect").get(0).getAttributes();
         assertEquals(12L, disconnect.get(Fields.BYTES_IN), "an idle kick must record the bytes of the session");
         assertEquals("198.51.100.7", disconnect.get(Fields.CLIENT_ADDRESS));
+    }
+
+    @Test
+    void silentConnectionIsClosedAndRecordedWhenTheIdleTimeoutPassesOnTheTicks(Env env) {
+        HoneypotFixture fixture = new HoneypotFixture(env);
+        FakeSocketChannel channel = socket();
+        fixture.honeypot.accepts().accepted(channel, REMOTE, new ByteTally());
+
+        fixture.clock.advance(java.time.Duration.ofSeconds(61));
+        env.tick();
+
+        assertFalse(channel.isOpen(), "a connection that sends nothing must be closed after the idle timeout");
+        assertEquals(1, fixture.records("disconnect").size(), "exactly one disconnect record must be written");
+        assertEquals("198.51.100.7", fixture.records("disconnect").get(0).getAttributes().get(Fields.CLIENT_ADDRESS));
+    }
+
+    @Test
+    void statusOnlyConnectionRecordsItsPingAndResponseBytesAndTheHandshakeAddress(Env env) {
+        HoneypotFixture fixture = new HoneypotFixture(env);
+        FakeSocketChannel channel = socket();
+        ByteTally tally = new ByteTally();
+        fixture.honeypot.accepts().accepted(channel, REMOTE, tally);
+        PlayerSocketConnection connection = connection(channel);
+        fixture.honeypot.accepts().forConnection(connection);
+        // Handshake, status request and ping inbound; status response and pong outbound. Simulated byte counts.
+        tally.addInbound(24);
+        tally.addOutbound(310);
+
+        connection.disconnect();
+        fixture.honeypot.accepts().sweep();
+
+        Attributes disconnect = fixture.records("disconnect").get(0).getAttributes();
+        assertEquals(24L, disconnect.get(Fields.BYTES_IN), "the ping bytes must be in the record");
+        assertEquals(310L, disconnect.get(Fields.BYTES_OUT), "the status response bytes must be in the record");
+        assertEquals("198.51.100.7", disconnect.get(Fields.CLIENT_ADDRESS), "the address must equal the handshake's");
     }
 
     private static FakeSocketChannel socket() {
