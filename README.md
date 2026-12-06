@@ -51,6 +51,7 @@ connection, so that the records of one connection can be replayed in order. `dis
 `geo.country`, `geo.asn` and `geo.as_org` when a geo file knows the address.
 
 Every accepted TCP connection writes exactly one `disconnect` record, including connections that never handshake.
+Connections from internal source addresses (loopback, unspecified, private, CGNAT, link-local and unique-local, including their IPv4-mapped forms) are served normally but write no records, count no bytes and take no player slot.
 It carries `lanius.duration_ms`, `lanius.bytes_in`, `lanius.bytes_out` (long) and `client.address`, the source address
 of the socket. The address equals the one of the connection's `handshake` record.
 

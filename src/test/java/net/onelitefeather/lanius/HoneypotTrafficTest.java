@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -137,6 +138,26 @@ class HoneypotTrafficTest {
         assertEquals(24L, disconnect.get(Fields.BYTES_IN), "the ping bytes must be in the record");
         assertEquals(310L, disconnect.get(Fields.BYTES_OUT), "the status response bytes must be in the record");
         assertEquals("198.51.100.7", disconnect.get(Fields.CLIENT_ADDRESS), "the address must equal the handshake's");
+    }
+
+    @Test
+    void aConnectionFromAnInternalAddressWritesNoRecordAndNoBytes(Env env) {
+        HoneypotFixture fixture = new HoneypotFixture(env, LaniusConfig.from(Map.of()), GeoLookup.NONE, SourceAddress::isPublic);
+        SocketAddress internal = new InetSocketAddress("10.0.0.5", 40_000);
+        FakeSocketChannel channel = new FakeSocketChannel(new FakeSelectorProvider(), internal);
+        ByteTally tally = new ByteTally();
+        fixture.honeypot.accepts().accepted(channel, internal, tally);
+        PlayerSocketConnection connection = new PlayerSocketConnection(channel, internal,
+                Thread.ofVirtual().unstarted(() -> { }), Thread.ofVirtual().unstarted(() -> { }));
+        fixture.honeypot.accepts().forConnection(connection);
+        tally.addInbound(5_210);
+
+        connection.disconnect();
+        fixture.honeypot.accepts().sweep();
+        tick(env, 200);
+
+        assertEquals(0, fixture.records("disconnect").size(), "a probe from a private address must write no disconnect record");
+        assertEquals(0L, fixture.counter("lanius.bytes"), "and its bytes must not reach the byte counter");
     }
 
     private static FakeSocketChannel socket() {
