@@ -28,6 +28,9 @@ import net.minestom.server.ping.Status;
 import net.minestom.server.timer.TaskSchedule;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
+import net.onelitefeather.lanius.wire.ClientUuidKind;
+import net.onelitefeather.lanius.wire.LoginStartOverride;
+import net.onelitefeather.lanius.wire.LoginStartParser;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -51,7 +54,6 @@ final class Honeypot {
     private static final int ADDRESS_LIMIT = 255;
     private static final int TEXT_LIMIT = 256;
     private static final int BRAND_LIMIT = 64;
-    private static final int USERNAME_LIMIT = 64;
 
     private final ServerProcess process;
     private final LaniusConfig config;
@@ -69,6 +71,7 @@ final class Honeypot {
     }
 
     void start() {
+        LoginStartOverride.install(process.server());
         Instance voidWorld = process.instance().createInstanceContainer();
         PacketListenerManager packets = process.packetListener();
         packets.setListener(ConnectionState.HANDSHAKE, ClientHandshakePacket.class, this::onHandshake);
@@ -115,34 +118,61 @@ final class Honeypot {
         }
         boolean login = packet.intent() != ClientHandshakePacket.Intent.STATUS;
         if (login && packet.protocolVersion() != MinecraftServer.PROTOCOL_VERSION) {
-            connection.kick(OUTDATED_CLIENT);
+            // The LoginStart is read from its raw frame by LoginStartOverride; the refusal follows its record.
             return;
         }
         HandshakeListener.listener(packet, connection);
     }
 
+    /** Every LoginStart is an attempt: it is recorded once, before the client is refused or admitted. */
     private void onLoginStart(ClientLoginStartPacket packet, PlayerConnection connection) {
         Session session = sessions.forConnection(connection);
         sessions.touch(session);
+        LoginStartOverride.ForeignLogin foreign = LoginStartOverride.take(packet);
+        if (foreign != null) {
+            onForeignLoginStart(session, connection, foreign);
+            return;
+        }
         String username = packet.username();
         recordPayloads(session, username, PayloadSource.USERNAME);
+        recordLogin(session, connection, username, packet.profileId());
         if (!isValidUsername(username)) {
-            session.record("login", Attributes.builder().put(Fields.USERNAME, truncate(username, USERNAME_LIMIT)).build());
             connection.kick(INVALID_USERNAME);
             return;
         }
         LoginListener.loginStartListener(packet, connection);
     }
 
-    /** Every login attempt that gets past the username check is recorded; only admitted ones are counted. */
+    /** A foreign version is refused only after its LoginStart is recorded; a malformed frame is dropped silently. */
+    private void onForeignLoginStart(Session session, PlayerConnection connection, LoginStartOverride.ForeignLogin foreign) {
+        if (!foreign.loginStart()) {
+            connection.kick(OUTDATED_CLIENT);
+            return;
+        }
+        recordPayloads(session, foreign.name(), PayloadSource.USERNAME);
+        recordLogin(session, connection, foreign.name(), foreign.uuid());
+        if (foreign.malformed()) {
+            connection.disconnect();
+            return;
+        }
+        connection.kick(OUTDATED_CLIENT);
+    }
+
+    private void recordLogin(Session session, PlayerConnection connection, String username, @Nullable UUID uuid) {
+        AttributesBuilder builder = Attributes.builder().put(Fields.USERNAME, LoginStartParser.attributeName(username));
+        if (uuid != null) {
+            builder.put(Fields.CLIENT_UUID, uuid.toString());
+        }
+        ClientUuidKind.of(username, uuid).ifPresent(kind -> builder.put(Fields.CLIENT_UUID_KIND, kind));
+        session.record("login", geoAttributes(geoOf(connection), builder.build()));
+    }
+
+    /** Only admitted attempts are counted; the login itself was recorded when its LoginStart arrived. */
     private void onConfiguration(AsyncPlayerConfigurationEvent event, Instance voidWorld) {
         Player player = event.getPlayer();
         Session session = sessions.forConnection(player.getPlayerConnection());
         sessions.touch(session);
         Geo located = geoOf(player.getPlayerConnection());
-        session.record("login", geoAttributes(located, Attributes.builder()
-                .put(Fields.USERNAME, player.getUsername())
-                .build()));
         if (!sessions.admit(session)) {
             player.kick(SERVER_FULL);
             return;

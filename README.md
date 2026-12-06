@@ -49,8 +49,17 @@ connection, so that the records of one connection can be replayed in order. `dis
 `lanius.server_address` and `lanius.text` (chat or command text, truncated to 256 characters) where they apply, plus
 `geo.country`, `geo.asn` and `geo.as_org` when a geo file knows the address.
 
-A login attempt that reaches the username check gets a `login` record, admitted or not. Passwords are never
-recorded: for `/login`, `/l`, `/register` and `/reg` only the command name is written.
+Every login attempt gets one `login` record, written when its LoginStart packet arrives and before the client is
+refused or admitted, whatever its protocol version. `lanius.username` is the name as the client sent it, truncated to
+64 characters; an empty name is recorded as the empty string. For clients that send a UUID, `lanius.client_uuid` holds
+it in lower-case canonical form and `lanius.client_uuid_kind` is `offline` when it equals the offline-mode UUID of the
+name (the usual case for cracked clients) or `other` otherwise, which can include the UUID of a premium account. The
+UUID is read for protocol 761 (1.19.3) and later; for 1.8 to 1.19.2 only the name is recorded. Malformed LoginStart
+packets are recorded with whatever could be read completely. Passwords are never recorded: LoginStart carries none,
+and for `/login`, `/l`, `/register` and `/reg` only the command name is written.
+
+Usernames and client UUIDs are never metric attributes. They are kept only in `login` log records, for 7 days in Loki
+like usernames; UUIDs can identify a real account, so they are not published anywhere else.
 
 ## What is stored, where, for how long
 

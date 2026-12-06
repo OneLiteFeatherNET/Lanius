@@ -45,7 +45,8 @@ class HoneypotPlayerTest {
 
         assertTrue(player.isOnline());
         assertEquals(1L, fixture.counter("lanius.logins", "country", "DE"));
-        assertEquals("Steve_01", fixture.records("login").get(0).getAttributes().get(Fields.USERNAME));
+        assertTrue(fixture.records("login").isEmpty(),
+                "the attempt is recorded at LoginStart, which the test client does not send; see HoneypotLoginTest");
     }
 
     @Test
@@ -161,7 +162,8 @@ class HoneypotPlayerTest {
         List<String> events = fixture.records().stream()
                 .map(r -> r.getAttributes().get(Fields.EVENT))
                 .toList();
-        assertEquals(List.of("login", "client_brand", "chat", "command", "disconnect"), events);
+        // The login record belongs to the LoginStart, which Minestom's test client bypasses; see HoneypotLoginTest.
+        assertEquals(List.of("client_brand", "chat", "command", "disconnect"), events);
         assertEquals(1L, fixture.records().stream()
                 .map(r -> r.getAttributes().get(Fields.SESSION_ID)).distinct().count());
     }
@@ -195,14 +197,11 @@ class HoneypotPlayerTest {
     }
 
     @Test
-    void loginWithoutGeoDatabaseAddsNoGeoAttributesAndCountsUnknownCountry(Env env) {
+    void loginWithoutGeoDatabaseCountsUnknownCountry(Env env) {
         HoneypotFixture fixture = new HoneypotFixture(env, config(20), GeoLookup.NONE);
 
         join(env, "Plain_01");
 
-        var login = fixture.records("login").get(0);
-        assertEquals(null, login.getAttributes().get(Fields.GEO_COUNTRY));
-        assertEquals(null, login.getAttributes().get(Fields.GEO_ASN));
         assertEquals(1L, fixture.counter("lanius.logins", "country", "unknown"));
     }
 
