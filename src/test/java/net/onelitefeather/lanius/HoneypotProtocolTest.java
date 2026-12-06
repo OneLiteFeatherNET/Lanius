@@ -64,19 +64,6 @@ class HoneypotProtocolTest {
     }
 
     @Test
-    void loginFromUnsupportedProtocolVersionIsDisconnectedWithOutdatedMessage(Env env) {
-        HoneypotFixture fixture = new HoneypotFixture(env);
-        FakeConnection client = new FakeConnection("198.51.100.9");
-
-        handshake(env, client, 999_999, "example.org", 25565, Intent.LOGIN);
-
-        assertEquals(1, client.sent().size(), client.sent().toString());
-        assertTrue(kickText(client).contains("Outdated client"), kickText(client));
-        assertEquals("login", fixture.records("handshake").get(0).getAttributes().get(Fields.INTENT));
-        assertEquals(999_999L, fixture.records("handshake").get(0).getAttributes().get(Fields.PROTOCOL_VERSION));
-    }
-
-    @Test
     void serverAddressIsTruncatedTo255Characters(Env env) {
         HoneypotFixture fixture = new HoneypotFixture(env);
 
@@ -132,7 +119,7 @@ class HoneypotProtocolTest {
         assertEquals("username", fixture.records("payload").get(0).getAttributes().get(Fields.PAYLOAD_SOURCE));
     }
 
-    private static void ping(Env env, FakeConnection client, int protocol) {
+    static void ping(Env env, FakeConnection client, int protocol) {
         handshake(env, client, protocol, "example.org", 25565, Intent.STATUS);
         // The server list ping event is async and must be dispatched from a virtual thread, as the socket reader does.
         runOnVirtualThread(() -> env.process().packetListener().processClientPacket(new StatusRequestPacket(), client));
@@ -161,7 +148,7 @@ class HoneypotProtocolTest {
                 .orElseThrow(() -> new AssertionError("no status response sent: " + client.sent()));
     }
 
-    private static String kickText(FakeConnection client) {
+    static String kickText(FakeConnection client) {
         SendablePacket last = client.sent().get(client.sent().size() - 1);
         if (last instanceof DisconnectPacket d) return PlainTextComponentSerializer.plainText().serialize(d.message());
         if (last instanceof LoginDisconnectPacket l) return PlainTextComponentSerializer.plainText().serialize(l.kickMessage());

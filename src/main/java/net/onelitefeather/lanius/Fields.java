@@ -16,6 +16,8 @@ final class Fields {
     static final AttributeKey<String> SERVER_ADDRESS = AttributeKey.stringKey("lanius.server_address");
     static final AttributeKey<Long> SERVER_PORT = AttributeKey.longKey("lanius.server_port");
     static final AttributeKey<String> USERNAME = AttributeKey.stringKey("lanius.username");
+    static final AttributeKey<String> CLIENT_UUID = AttributeKey.stringKey("lanius.client_uuid");
+    static final AttributeKey<String> CLIENT_UUID_KIND = AttributeKey.stringKey("lanius.client_uuid_kind");
     static final AttributeKey<String> CLIENT_BRAND = AttributeKey.stringKey("lanius.client_brand");
     static final AttributeKey<String> COMMAND = AttributeKey.stringKey("lanius.command");
     static final AttributeKey<String> TEXT = AttributeKey.stringKey("lanius.text");
