@@ -155,3 +155,37 @@ WHEN a visitor sends a command that the honeypot does not answer, THE honeypot S
 
 - **WHEN** a visitor sends `/nosuchcommand`
 - **THEN** the reply is "Unknown or incomplete command, see below for error"
+
+### Requirement: Operator commands behave like on Paper for a non-operator
+
+THE honeypot SHALL keep every visitor at permission level 0 and SHALL hide the operator commands from the visitor's command tree. WHEN a visitor sends an operator command, THE honeypot SHALL answer "Unknown or incomplete command, see below for error". WHEN a visitor sends `/lp` or `/luckperms`, THE honeypot SHALL answer with the Bukkit no-permission message. THE honeypot SHALL record each such attempt as a `command` event before any reply.
+
+#### Scenario: Visitor is not an operator
+
+- **GIVEN** a visitor who has joined
+- **WHEN** the visitor's permission level is read, after joining and after any command
+- **THEN** the level is 0
+
+#### Scenario: Hidden operator command
+
+- **WHEN** a visitor sends `/gamemode creative`
+- **THEN** the reply is "Unknown or incomplete command, see below for error"
+- **AND** `gamemode` is not offered in tab completion for `/gam`
+
+#### Scenario: Operator command list
+
+- **WHEN** a visitor sends any of `op`, `deop`, `gamemode`, `give`, `stop`, `reload`, `ban`, `kick`, `kill`, `tp`, `whitelist`, `fly`, `god`, `vanish`, `sudo` or `plugman`
+- **THEN** the reply is "Unknown or incomplete command, see below for error"
+- **AND** the command is not offered in tab completion
+
+#### Scenario: LuckPerms denied
+
+- **WHEN** a visitor sends `/lp user visitor permission set *`
+- **THEN** the reply is the Bukkit no-permission message
+- **AND** no permission changes
+
+#### Scenario: Attempt recorded
+
+- **GIVEN** a visitor who sends `/op visitor`
+- **WHEN** the command is handled
+- **THEN** one `command` record with the name `op` is written before the reply is sent

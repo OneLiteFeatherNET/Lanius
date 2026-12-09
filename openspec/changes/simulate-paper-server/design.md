@@ -160,6 +160,12 @@ The coefficients are chosen so that the minimum (about 20) falls in 04:00 to 07:
 
 The commands listed in the proposal answer with the texts of Paper and EssentialsX. The reply tables are data. Tab completion is built from the same table, and each command is also offered under its `minecraft:`, `bukkit:`, `paper:` and `essentials:` namespaces, as a real command tree shows. Every command is recorded as today before any reply is sent.
 
+### 14. Operators: simulated as fake staff only
+
+**Decision:** operators are simulated as the fake staff team (decision 13 of the population), never as real permissions. Every visitor stays at permission level 0. Operator commands are hidden from the visitor's command tree and answer like Paper does for a non-operator; `/lp` and `/luckperms` answer the Bukkit no-permission message. No command changes any state.
+
+**Consequences:** the server looks staffed without giving a visitor any power to test. Every attempt stays visible in the `command` records. A permission system for visitors was rejected, because any grant would be a function a visitor could test.
+
 ## Behaviour
 
 - **Visitor joins:** the visitor gets the Paper brand, the tab list with fake players and the tab header and footer, the sidebar, and the spawn in the lobby. A greeting from 0 to 2 fake players follows after 3 to 10 seconds.

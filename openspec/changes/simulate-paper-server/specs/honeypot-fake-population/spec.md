@@ -188,3 +188,51 @@ THE honeypot SHALL NOT execute, evaluate, interpret or send any visitor text to 
 - **GIVEN** any visitor text
 - **WHEN** a reply is produced
 - **THEN** no network request is made by the honeypot for it
+
+### Requirement: A simulated staff team is part of the population
+
+THE honeypot SHALL seed a fixed staff team of 1 Owner, 2 Admins, 4 Mods and 3 Supporters with LuckPerms-style prefixes, listed first in `/list` and the tab list. WHILE the population runs between 10:00 and 24:00 local time, THE honeypot SHALL keep a Mod or Admin online. THE honeypot SHALL have staff post notices and moderation actions about fake players, and SHALL answer spam or OP requests with scripted replies under the reply rate limit.
+
+#### Scenario: Fixed team composition
+
+- **GIVEN** a seed
+- **WHEN** the staff team is generated on two starts
+- **THEN** both teams have 1 Owner, 2 Admins, 4 Mods and 3 Supporters, with the same names and prefixes
+
+#### Scenario: Staff present in the evening
+
+- **GIVEN** the zone Europe/Berlin and a fixed seed
+- **WHEN** the presence is computed for every 15-minute slot from 10:00 to 24:00 on a Tuesday
+- **THEN** at least one Mod or Admin is online in every slot
+
+#### Scenario: Owner sometimes online
+
+- **GIVEN** the same seed
+- **WHEN** the Owner's presence is computed for every evening of one week
+- **THEN** the Owner is online on some evenings, not on every evening, and never before 18:00 local time
+
+#### Scenario: Staff first in lists
+
+- **GIVEN** a visitor, and online fake players that include staff
+- **WHEN** the visitor sends `/list` or opens the tab list
+- **THEN** the staff entries come first
+
+#### Scenario: Moderation action on a fake player
+
+- **GIVEN** an online Mod and an online fake player
+- **WHEN** a moderation action is due
+- **THEN** the visitor sees a mute or kick message about that fake player
+- **AND** no moderation action targets the visitor
+
+#### Scenario: Warning for spam
+
+- **GIVEN** a visitor who sends a spam line
+- **WHEN** a staff member reacts
+- **THEN** the visitor gets a scripted warning from a staff name, subject to the reply rate limit
+
+#### Scenario: Refusal of an OP request
+
+- **GIVEN** a visitor who writes "give me op"
+- **WHEN** a staff member reacts
+- **THEN** the visitor gets a scripted refusal
+- **AND** the visitor's permissions do not change
