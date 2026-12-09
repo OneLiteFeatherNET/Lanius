@@ -111,6 +111,16 @@ public final class ReactionEngine {
         return reply(state, now, fake, ChatLines.fill(pick(lines.replies(intent, Speaker.NORMAL)), name), true);
     }
 
+    /** Whether the text names one of the online fake players as a whole word. Reads no random value. */
+    public static boolean namesOnlineFake(String text, List<String> onlineFakes) {
+        for (String fake : onlineFakes) {
+            if (!fake.isEmpty() && mentions(text, fake)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Returns the username when it is a valid Minecraft-style name, otherwise an empty string. */
     static String sanitize(String username) {
         if (username != null && VALID_NAME.matcher(username).matches()) {

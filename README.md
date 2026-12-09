@@ -40,8 +40,38 @@ Metrics (OpenTelemetry counters, exported over OTLP):
 | `lanius.chat_messages` | none |
 | `lanius.payloads` | `kind` (jndi, url, oversized), `source` (username, chat, command, server_address) |
 | `lanius.bytes` | `direction` (in, out); no unit, so Mimir has `lanius_bytes_total` |
+| `lanius.simulated_players` | none; gauge with the fake players online in this process, present only while `LANIUS_SIMULATION` is on |
+| `lanius.simulation_interactions` | `kind` (mention, whisper, reply, plugins, version, op_command) |
 
 Metric attributes never carry an address, a username, a session identifier, raw text or an operator identifier.
+
+### Simulation metrics
+
+The two simulation metrics are the only metrics of the simulated server. A fake player has no series of its own.
+
+- `lanius.simulated_players` is read at each collection. It counts the fake players online in one process, staff
+  included and visitors excluded. Zero is reported as 0. With the simulation off, there is no series.
+- `lanius.simulation_interactions` counts one event per trigger, with `kind` from a closed set of six values:
+  - `mention`: a visitor's chat line names an online fake player (counted before the rate limit).
+  - `whisper`: a visitor's `/msg`, `/tell`, `/w`, `/whisper` or `/m` targets an online fake player.
+  - `reply`: a scripted reply reaches a visitor who is still online. The join greeting is not a reply.
+  - `plugins`: `/pl` or `/plugins`.
+  - `version`: `/version`, `/ver`, `/about` or `/icanhasbukkit`.
+  - `op_command`: an operator command of the simulation, or `/lp` and `/luckperms`.
+
+A mention or a whisper that gets an answer counts once as itself and once as `reply`. The six values are events, not
+unique bots, so they are not added up as bots. Interactions from the startup self-check or an internal address are not
+counted. `/login` and `/register` are not counted. No name, address, text or session identifier is recorded, and an
+interaction writes no log record.
+
+Across replicas, the population is aggregated with `max`, never `sum`, because a visitor reaches one pod. The
+interaction counter is aggregated with `increase` per pod and then summed, because each event happens on one pod.
+
+```
+max(lanius_simulated_players{job="lanius"})                                       # fake players online now
+max_over_time(max(lanius_simulated_players{job="lanius"})[1d:5m])                 # the population over a day
+sum by (kind) (increase(lanius_simulation_interactions_total{job="lanius"}[1h]))  # interactions per kind per hour
+```
 
 Log records (one per event, body is the event name): `handshake`, `login`, `client_brand`, `chat`, `command`,
 `payload` and `disconnect`. Every record carries `lanius.session_id`, one random identifier per accepted
@@ -99,7 +129,7 @@ like usernames; UUIDs can identify a real account, so they are not published any
 
 ## What is stored, where, for how long
 
-- Counters go to Mimir and are kept for 365 days.
+- Counters and the simulation gauge go to Mimir and are kept for 365 days.
 - Log records (with source addresses, usernames, chat and command text, truncated) go to Loki and are kept for 7 days.
 - The statistics service keeps event records and sessions for 365 days and publishes them per source address.
 - Passwords are never stored or logged.

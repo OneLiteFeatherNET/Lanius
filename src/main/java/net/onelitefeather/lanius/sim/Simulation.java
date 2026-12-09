@@ -77,6 +77,11 @@ public final class Simulation {
                            ZoneId zone, long seed, int paperBuild) {
     }
 
+    /** Receives one counted interaction of a visitor. The simulation knows no sessions; the integrator decides. */
+    public interface InteractionSink {
+        void interaction(Interaction kind, Player visitor);
+    }
+
     static final int STEP_TICKS = 20;
     static final int LIVING_TICKS = 100;
     static final int LOBBY_NPCS = 25;
@@ -96,6 +101,7 @@ public final class Simulation {
     private final Settings settings;
     private final Clock clock;
     private final IntSupplier admitted;
+    private final InteractionSink interactions;
     private final FakeIdentityPool pool;
     private final Population population;
     private final ChatScheduler chat;
@@ -111,11 +117,13 @@ public final class Simulation {
     private volatile List<RosterView.RosterEntry> fakeEntries = List.of();
     private long tick;
 
-    private Simulation(ServerProcess process, Settings settings, Clock clock, IntSupplier admitted) {
+    private Simulation(ServerProcess process, Settings settings, Clock clock, IntSupplier admitted,
+                       InteractionSink interactions) {
         this.process = process;
         this.settings = settings;
         this.clock = clock;
         this.admitted = admitted;
+        this.interactions = interactions;
         long seed = settings.seed();
         this.pool = new FakeIdentityPool(seed, POOL_SIZE);
         this.random = new Random(seed);
@@ -132,11 +140,13 @@ public final class Simulation {
 
     /**
      * Starts the simulation on {@code process}: sets the Paper brand, fills the population to its current target,
-     * generates the lobby and registers the commands, the events and the tick task.
+     * generates the lobby and registers the commands, the events and the tick task. Interactions of visitors are
+     * reported to {@code interactions}.
      */
-    public static Simulation start(ServerProcess process, Settings settings, Clock clock, IntSupplier admitted) {
+    public static Simulation start(ServerProcess process, Settings settings, Clock clock, IntSupplier admitted,
+                                   InteractionSink interactions) {
         MinecraftServer.setBrandName("Paper");
-        Simulation simulation = new Simulation(process, settings, clock, admitted);
+        Simulation simulation = new Simulation(process, settings, clock, admitted, interactions);
         simulation.register();
         return simulation;
     }
@@ -186,10 +196,13 @@ public final class Simulation {
         if (state == null) {
             return;
         }
+        if (ReactionEngine.namesOnlineFake(text, fakeNames())) {
+            interactions.interaction(Interaction.MENTION, visitor);
+        }
         String name = visitor.getUsername();
         visitor.sendMessage(ChatFormat.chat(VISITOR_RANK, NamedTextColor.GRAY, name, text));
         long now = clock.millis();
-        schedule(state.uuid, reactions.onVisitorChat(name, text, now, fakeNames(), staffNames()));
+        schedule(state.uuid, reactions.onVisitorChat(name, text, now, fakeNames(), staffNames()), true);
     }
 
     private void register() {
@@ -339,7 +352,7 @@ public final class Simulation {
         player.sendPlayerListHeaderAndFooter(
                 Component.text(settings.serverName() + " • Netzwerk"),
                 Component.text("Online: " + onlineCount() + "/" + settings.displayMax() + "   TPS: 20.0"));
-        schedule(visitor.uuid, reactions.onVisitorJoin(player.getUsername(), clock.millis(), fakeNames()));
+        schedule(visitor.uuid, reactions.onVisitorJoin(player.getUsername(), clock.millis(), fakeNames()), false);
     }
 
     private void onDisconnect(PlayerDisconnectEvent event) {
@@ -416,11 +429,14 @@ public final class Simulation {
         return new PaperCommands.WhisperSink() {
             @Override
             public void whisper(Player from, String target, String text) {
+                if (isOnlineFake(target)) {
+                    interactions.interaction(Interaction.WHISPER, from);
+                }
                 from.sendMessage(ChatFormat.whisperTo(target, text));
                 Visitor state = visitors.get(from.getUuid());
                 if (state != null) {
                     schedule(state.uuid, reactions.onVisitorWhisper(from.getUsername(), target, text,
-                            clock.millis(), new HashSet<>(fakeNames())));
+                            clock.millis(), new HashSet<>(fakeNames())), true);
                 }
             }
 
@@ -431,22 +447,26 @@ public final class Simulation {
         };
     }
 
-    private void schedule(UUID visitor, List<ReactionEngine.Scheduled> scheduled) {
+    /** Schedules the messages of a visitor; {@code countAsReply} is false for join greetings, which are not replies. */
+    private void schedule(UUID visitor, List<ReactionEngine.Scheduled> scheduled, boolean countAsReply) {
         for (ReactionEngine.Scheduled reply : scheduled) {
-            pending.add(new Pending(reply.atMillis(), () -> deliver(visitor, reply)));
+            pending.add(new Pending(reply.atMillis(), () -> deliver(visitor, reply, countAsReply)));
         }
     }
 
-    private void deliver(UUID visitor, ReactionEngine.Scheduled reply) {
+    private void deliver(UUID visitor, ReactionEngine.Scheduled reply, boolean countAsReply) {
+        Visitor target = visitors.get(visitor);
         if (reply.whisper()) {
-            Visitor target = visitors.get(visitor);
             if (target != null) {
                 target.player.sendMessage(ChatFormat.whisperFrom(reply.speaker(), reply.text()));
             }
-            return;
+        } else {
+            Rank rank = rankOf(reply.speaker());
+            broadcastToVisitors(ChatFormat.chat(rank.prefix(), rank.color(), reply.speaker(), reply.text()));
         }
-        Rank rank = rankOf(reply.speaker());
-        broadcastToVisitors(ChatFormat.chat(rank.prefix(), rank.color(), reply.speaker(), reply.text()));
+        if (countAsReply && target != null) {
+            interactions.interaction(Interaction.REPLY, target.player);
+        }
     }
 
     private void runDue() {
@@ -498,6 +518,11 @@ public final class Simulation {
     /** The names of the online fake players, in join order. */
     public List<String> fakeNames() {
         return fakeEntries.stream().map(RosterView.RosterEntry::name).toList();
+    }
+
+    /** Whether a fake player with this name is online; the match ignores case, as the reactions do. */
+    private boolean isOnlineFake(String name) {
+        return fakeEntries.stream().anyMatch(entry -> entry.name().equalsIgnoreCase(name));
     }
 
     private Set<String> staffNames() {

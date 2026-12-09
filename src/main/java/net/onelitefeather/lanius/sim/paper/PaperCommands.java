@@ -36,11 +36,11 @@ public final class PaperCommands {
     /** The permission level from which a player may run operator commands. Visitors have level 0. */
     static final int OPERATOR_LEVEL = 2;
 
-    static final List<String> OPERATOR_COMMANDS = List.of(
+    public static final List<String> OPERATOR_COMMANDS = List.of(
             "op", "deop", "gamemode", "gm", "gmc", "gms", "give", "stop", "reload", "rl", "ban", "kick", "kill", "tp",
             "whitelist", "fly", "god", "vanish", "v", "sudo", "plugman");
 
-    static final List<String> LUCKPERMS_COMMANDS = List.of("lp", "luckperms");
+    public static final List<String> LUCKPERMS_COMMANDS = List.of("lp", "luckperms");
 
     private final ServerFacts facts;
     private final Supplier<RosterView> roster;
