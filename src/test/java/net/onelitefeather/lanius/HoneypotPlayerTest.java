@@ -115,6 +115,19 @@ class HoneypotPlayerTest {
     }
 
     @Test
+    void changePasswordAndLogoutArgumentsAreNeverWrittenToAnyRecord(Env env) {
+        HoneypotFixture fixture = new HoneypotFixture(env, config(20), GeoLookup.NONE);
+        Joined bot = join(env, "Bot_05");
+
+        env.process().command().execute(bot.player(), "changepassword hunter2 hunter3");
+        env.process().command().execute(bot.player(), "logout hunter2");
+
+        assertTrue(fixture.records().stream().noneMatch(r -> r.toString().contains("hunter")),
+                "no AuthMe argument may reach a record");
+        assertEquals("changepassword", fixture.records("command").get(0).getAttributes().get(Fields.TEXT));
+    }
+
+    @Test
     void knownCommandGetsItsFixedReply(Env env) {
         new HoneypotFixture(env, config(20), GeoLookup.NONE);
         Joined bot = join(env, "Bot_02");
@@ -230,7 +243,8 @@ class HoneypotPlayerTest {
     }
 
     private static LaniusConfig config(int maxPlayers) {
-        return LaniusConfig.from(Map.of("LANIUS_MAX_PLAYERS", Integer.toString(maxPlayers)));
+        return LaniusConfig.from(Map.of("LANIUS_MAX_PLAYERS", Integer.toString(maxPlayers),
+                "LANIUS_SIMULATION", "false"));
     }
 
     private static String plain(Component component) {

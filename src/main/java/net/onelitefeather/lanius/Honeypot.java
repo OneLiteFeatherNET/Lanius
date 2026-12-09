@@ -28,15 +28,20 @@ import net.minestom.server.ping.Status;
 import net.minestom.server.timer.TaskSchedule;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
+import net.onelitefeather.lanius.sim.Simulation;
+import net.onelitefeather.lanius.sim.paper.QueryServer;
 import net.onelitefeather.lanius.wire.ClientUuidKind;
 import net.onelitefeather.lanius.wire.LoginStartOverride;
 import net.onelitefeather.lanius.wire.LoginStartParser;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.time.Clock;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -62,6 +67,12 @@ final class Honeypot {
     private final Telemetry telemetry;
     private final GeoLookup geo;
     private final Sessions sessions;
+    private final Clock clock;
+    private final EventLog log;
+    private final Predicate<SocketAddress> publicSource;
+    private @Nullable Simulation simulation;
+    private @Nullable Instance spawnWorld;
+    private @Nullable QueryServer query;
 
     Honeypot(ServerProcess process, LaniusConfig config, Clock clock, Supplier<UUID> ids,
              Telemetry telemetry, EventLog log, GeoLookup geo) {
@@ -74,19 +85,30 @@ final class Honeypot {
         this.config = config;
         this.telemetry = telemetry;
         this.geo = geo;
+        this.clock = clock;
+        this.log = log;
+        this.publicSource = publicSource;
         this.sessions = new Sessions(clock, ids, log, telemetry, config.idleTimeout(), config.maxPlayers(), publicSource);
     }
 
     void start() {
         LoginStartOverride.install(process.server());
-        Instance voidWorld = process.instance().createInstanceContainer();
+        if (config.simulation()) {
+            simulation = Simulation.start(process, simulationSettings(), clock, sessions::admittedCount);
+            spawnWorld = simulation.lobbyInstance();
+            if (config.queryEnabled()) {
+                query = simulation.openQuery(config.queryPort(), this::recordQuery);
+            }
+        } else {
+            spawnWorld = process.instance().createInstanceContainer();
+        }
         PacketListenerManager packets = process.packetListener();
         packets.setListener(ConnectionState.HANDSHAKE, ClientHandshakePacket.class, this::onHandshake);
         packets.setListener(ConnectionState.LOGIN, ClientLoginStartPacket.class, this::onLoginStart);
 
         GlobalEventHandler events = process.eventHandler();
         events.addListener(ServerListPingEvent.class, this::onPing);
-        events.addListener(AsyncPlayerConfigurationEvent.class, event -> onConfiguration(event, voidWorld));
+        events.addListener(AsyncPlayerConfigurationEvent.class, this::onConfiguration);
         events.addListener(PlayerCommandEvent.class, this::onCommand);
         events.addListener(PlayerChatEvent.class, this::onChat);
         events.addListener(PlayerPluginMessageEvent.class, this::onPluginMessage);
@@ -98,6 +120,11 @@ final class Honeypot {
         process.scheduler().buildTask(sessions::exportBytes).repeat(TaskSchedule.tick(BYTE_EXPORT_TICKS)).schedule();
     }
 
+    /** The simulation, or null when it is switched off. */
+    @Nullable Simulation simulation() {
+        return simulation;
+    }
+
     /** Observes every accepted socket: the sessions are created there, and the sockets are counted through it. */
     Sessions accepts() {
         return sessions;
@@ -107,6 +134,32 @@ final class Honeypot {
     void stop() {
         process.server().stop();
         sessions.closeAll();
+        if (query != null) {
+            try {
+                query.close();
+            } catch (IOException e) {
+                // The port is released with the process; a failing close changes nothing that is recorded.
+            }
+        }
+    }
+
+    private Simulation.Settings simulationSettings() {
+        return new Simulation.Settings(config.serverName(), config.motd(), config.displayMaxPlayers(),
+                config.fakeMin(), config.fakeMax(), config.fakeZone(), config.fakeSeed(), config.paperBuild());
+    }
+
+    /** One accepted query request. Only public sources are recorded, and never as a session. */
+    void recordQuery(InetSocketAddress source, String kind) {
+        if (kind.equals("invalid") || source.getAddress() == null || !publicSource.test(source)) {
+            return;
+        }
+        Geo located = geo.lookup(source.getAddress());
+        Attributes attributes = Attributes.builder()
+                .put(Fields.EVENT, "query")
+                .put(Fields.CLIENT_ADDRESS, source.getAddress().getHostAddress())
+                .put(Fields.QUERY_KIND, kind.equals("handshake") ? "handshake" : "stat")
+                .build();
+        log.write(clock.instant(), geoAttributes(located, attributes));
     }
 
     private void onHandshake(ClientHandshakePacket packet, PlayerConnection connection) {
@@ -187,7 +240,7 @@ final class Honeypot {
     }
 
     /** Only admitted attempts are counted; the login itself was recorded when its LoginStart arrived. */
-    private void onConfiguration(AsyncPlayerConfigurationEvent event, Instance voidWorld) {
+    private void onConfiguration(AsyncPlayerConfigurationEvent event) {
         Player player = event.getPlayer();
         Session session = sessions.forConnection(player.getPlayerConnection());
         sessions.touch(session);
@@ -199,12 +252,16 @@ final class Honeypot {
         if (!session.silent()) {
             telemetry.login(located.countryOrUnknown());
         }
-        event.setSpawningInstance(voidWorld);
+        event.setSpawningInstance(spawnWorld);
     }
 
     private void onPing(ServerListPingEvent event) {
         if (event.getConnection() != null) {
             sessions.touch(sessions.forConnection(event.getConnection()));
+        }
+        if (simulation != null) {
+            event.setStatus(simulation.status(sessions.admittedCount()));
+            return;
         }
         event.setStatus(Status.builder()
                 .description(Component.text(config.motd()))
@@ -218,7 +275,10 @@ final class Honeypot {
         String raw = event.getCommand();
         String name = CommandNormalizer.name(raw);
         String counted = CommandNormalizer.normalize(raw);
-        boolean secret = name.equals("login") || name.equals("l") || name.equals("register") || name.equals("reg");
+        // Every AuthMe form carries a password, so none of them is recorded in full, with or without the simulation.
+        boolean secret = name.equals("login") || name.equals("l") || name.equals("register") || name.equals("reg")
+                || Simulation.isAuthCommand(name);
+        boolean simulated = simulation != null;
 
         if (!session.silent()) {
             telemetry.command(counted);
@@ -229,6 +289,10 @@ final class Honeypot {
                 .build());
         recordPayloads(session, raw, PayloadSource.COMMAND);
 
+        if (simulated && !secret) {
+            // The registered Paper commands answer, or the unknown-command callback does.
+            return;
+        }
         event.setCancelled(true);
         event.getPlayer().sendMessage(Component.text(reply(name)));
     }
@@ -244,6 +308,9 @@ final class Honeypot {
         session.record("chat", Attributes.builder().put(Fields.TEXT, truncate(text, TEXT_LIMIT)).build());
         recordPayloads(session, text, PayloadSource.CHAT);
 
+        if (simulation != null) {
+            simulation.onVisitorChat(event.getPlayer(), text);
+        }
         event.setCancelled(true);
     }
 

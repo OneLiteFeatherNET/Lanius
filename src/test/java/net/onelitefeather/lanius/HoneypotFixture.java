@@ -31,7 +31,7 @@ final class HoneypotFixture {
     private final AtomicLong ids = new AtomicLong();
 
     HoneypotFixture(Env env) {
-        this(env, LaniusConfig.from(Map.of()), GeoLookup.NONE);
+        this(env, LaniusConfig.from(Map.of("LANIUS_SIMULATION", "false")), GeoLookup.NONE);
     }
 
     /**

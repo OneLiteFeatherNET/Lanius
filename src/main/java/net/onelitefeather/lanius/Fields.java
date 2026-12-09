@@ -28,6 +28,7 @@ final class Fields {
     static final AttributeKey<String> GEO_COUNTRY = AttributeKey.stringKey("geo.country");
     static final AttributeKey<Long> GEO_ASN = AttributeKey.longKey("geo.asn");
     static final AttributeKey<String> GEO_AS_ORG = AttributeKey.stringKey("geo.as_org");
+    static final AttributeKey<String> QUERY_KIND = AttributeKey.stringKey("query.kind");
 
     /** Starts a record of the given event; the event name is also the log body. */
     static AttributesBuilder event(String name) {
