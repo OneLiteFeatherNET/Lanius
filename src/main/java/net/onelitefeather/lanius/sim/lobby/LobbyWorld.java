@@ -28,20 +28,21 @@ import java.util.random.RandomGenerator;
  * The spawn lobby of the honeypot. It is generated in code from a seed in one shared {@link InstanceContainer}; no
  * world file is involved. Layout: a 64 by 64 plaza of stone bricks, grass and polished andesite paths, a fountain on
  * the spawn axis, four portal houses (Survival, Bedwars, SkyBlock, Creative) with doors facing the plaza, lanterns,
- * trees and benches, signs with the server name, rules and website, barrier walls at the edge, and a slow day cycle.
+ * trees and benches, signs with the server name, rules and the Discord command, barrier walls at the edge, and a slow
+ * day cycle.
  *
  * <p>The layout is a map from cells to blocks. The generator paints it into every chunk the lobby needs, so a chunk
  * that is unloaded and loaded again gets the same blocks.
  */
-final class LobbyWorld {
+public final class LobbyWorld {
 
     /** Spawn point of visitors: on the path, feet at y 64. */
     static final Pos SPAWN = new Pos(0.5, 64, 8.5);
-    /** Sign with the server name "FeatherCraft". */
+    /** Sign with the server name. */
     static final Pos SIGN_SERVER_NAME = new Pos(-2, 64, -4);
     /** Sign with the rules. */
     static final Pos SIGN_RULES = new Pos(2, 64, -4);
-    /** Sign with the website "feathercraft.net". */
+    /** Sign that points to the Discord command. The honeypot advertises no website. */
     static final Pos SIGN_WEBSITE = new Pos(-2, 64, 4);
 
     /** Portal houses: name and centre (x, z). The door faces the plaza centre. */
@@ -83,8 +84,8 @@ final class LobbyWorld {
      * @param instances the instance manager of the server process
      * @param seed      the seed; the same seed gives the same blocks
      */
-    static LobbyWorld create(InstanceManager instances, long seed) {
-        Map<Cell, Block> layout = layout(seed);
+    public static LobbyWorld create(InstanceManager instances, long seed, String serverName) {
+        Map<Cell, Block> layout = layout(seed, serverName);
         InstanceContainer container = instances.createInstanceContainer(OVERWORLD);
         container.setGenerator(unit -> paint(unit, layout));
         for (int cx = CHUNK_MIN; cx <= CHUNK_MAX; cx++) {
@@ -100,16 +101,16 @@ final class LobbyWorld {
         return new LobbyWorld(container, layout, walkableWaypoints(layout));
     }
 
-    Instance instance() {
+    public Instance instance() {
         return instance;
     }
 
-    Pos spawn() {
+    public Pos spawn() {
         return SPAWN;
     }
 
     /** Walkable points on the paths and next to the buildings and benches. */
-    List<Pos> waypoints() {
+    public List<Pos> waypoints() {
         return waypoints;
     }
 
@@ -124,7 +125,7 @@ final class LobbyWorld {
     }
 
     /** Advances the weather by one check. Call it from a scheduler task, for example every few seconds. */
-    void tickWeather(RandomGenerator random) {
+    public void tickWeather(RandomGenerator random) {
         if (instance.getWeather().isRaining()) {
             if (random.nextInt(RAIN_STOP_ONE_IN) == 0) {
                 instance.setWeather(Weather.CLEAR);
@@ -135,7 +136,7 @@ final class LobbyWorld {
     }
 
     /** Layout of the lobby for {@code seed}: every non-air block by cell. */
-    private static Map<Cell, Block> layout(long seed) {
+    private static Map<Cell, Block> layout(long seed, String serverName) {
         Map<Cell, Block> blocks = new HashMap<>();
         RandomGenerator random = new Random(seed);
         buildPlaza(blocks);
@@ -150,9 +151,9 @@ final class LobbyWorld {
         }
         buildTrees(blocks);
         buildLanternsAndBenches(blocks);
-        set(blocks, SIGN_SERVER_NAME, sign("FeatherCraft", "Minecraft-Netzwerk", "", "Willkommen!"));
+        set(blocks, SIGN_SERVER_NAME, sign(serverName, "Minecraft-Netzwerk", "", "Willkommen!"));
         set(blocks, SIGN_RULES, sign("Regeln", "1. Respekt zeigen", "2. Kein Griefing", "3. Kein Hacking"));
-        set(blocks, SIGN_WEBSITE, sign("Webseite", "feathercraft.net", "", ""));
+        set(blocks, SIGN_WEBSITE, sign("Discord", "Discord: /discord", "", ""));
         buildBarrier(blocks);
         return blocks;
     }

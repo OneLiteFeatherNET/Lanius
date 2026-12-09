@@ -12,7 +12,7 @@ import java.util.random.RandomGenerator;
  * {@link Action}, and it never touches a Minestom entity. All randomness comes from the injected generator, so the
  * same seed and the same inputs give the same actions.
  */
-final class NpcWalker {
+public final class NpcWalker {
 
     /** Walking speed of a player in blocks per second. */
     static final double SPEED_BLOCKS_PER_SECOND = 4.3;
@@ -58,7 +58,7 @@ final class NpcWalker {
      * @param waypoints walkable points the NPC moves between; must not be empty
      * @param random    the only source of randomness
      */
-    NpcWalker(List<Pos> waypoints, RandomGenerator random) {
+    public NpcWalker(List<Pos> waypoints, RandomGenerator random) {
         if (waypoints.isEmpty()) {
             throw new IllegalArgumentException("an NPC needs at least one waypoint");
         }
@@ -73,7 +73,7 @@ final class NpcWalker {
      * @param nearestVisitor the closest visitor, or {@code null} when there is none
      * @param nowMillis      the current time, from the injected clock
      */
-    Action next(Pos current, @Nullable Pos nearestVisitor, long nowMillis) {
+    public Action next(Pos current, @Nullable Pos nearestVisitor, long nowMillis) {
         if (nearestVisitor != null && current.distance(nearestVisitor) <= VISITOR_RANGE) {
             return new Look(nearestVisitor);
         }

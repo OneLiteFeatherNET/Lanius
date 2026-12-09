@@ -21,14 +21,14 @@ class LobbyWorldTest {
 
     @Test
     void spawnStandsOnAPathBlock(Env env) {
-        Instance instance = LobbyWorld.create(env.process().instance(), SEED).instance();
+        Instance instance = LobbyWorld.create(env.process().instance(), SEED, "Lanius").instance();
 
         assertEquals(Block.POLISHED_ANDESITE, instance.getBlock(0, 63, 8));
     }
 
     @Test
     void spawnHasSolidGroundAndAirAtFeetAndHead(Env env) {
-        LobbyWorld world = LobbyWorld.create(env.process().instance(), SEED);
+        LobbyWorld world = LobbyWorld.create(env.process().instance(), SEED, "Lanius");
         Pos spawn = world.spawn();
 
         assertTrue(isSolid(world.instance(), spawn.sub(0, 1, 0)), "the block below the spawn is solid");
@@ -38,29 +38,29 @@ class LobbyWorldTest {
 
     @Test
     void serverNameSignCarriesTheServerName(Env env) {
-        Instance instance = LobbyWorld.create(env.process().instance(), SEED).instance();
+        Instance instance = LobbyWorld.create(env.process().instance(), SEED, "Lanius").instance();
 
         assertEquals(Block.OAK_SIGN.key(), instance.getBlock(-2, 64, -4).key());
-        assertTrue(signText(instance.getBlock(-2, 64, -4)).contains("FeatherCraft"));
+        assertTrue(signText(instance.getBlock(-2, 64, -4)).contains("Lanius"));
     }
 
     @Test
-    void websiteSignCarriesTheWebsite(Env env) {
-        Instance instance = LobbyWorld.create(env.process().instance(), SEED).instance();
+    void discordSignPointsToTheDiscordCommandAndNoAddress(Env env) {
+        Instance instance = LobbyWorld.create(env.process().instance(), SEED, "Lanius").instance();
 
-        assertTrue(signText(instance.getBlock(-2, 64, 4)).contains("feathercraft.net"));
+        assertTrue(signText(instance.getBlock(-2, 64, 4)).contains("/discord"));
     }
 
     @Test
     void rulesSignCarriesTheRules(Env env) {
-        Instance instance = LobbyWorld.create(env.process().instance(), SEED).instance();
+        Instance instance = LobbyWorld.create(env.process().instance(), SEED, "Lanius").instance();
 
         assertTrue(signText(instance.getBlock(2, 64, -4)).contains("Regeln"));
     }
 
     @Test
     void eachPortalHouseHasASignLabelledWithItsServer(Env env) {
-        LobbyWorld world = LobbyWorld.create(env.process().instance(), SEED);
+        LobbyWorld world = LobbyWorld.create(env.process().instance(), SEED, "Lanius");
 
         assertTrue(signText(world.instance().getBlock(-16, 64, -14)).contains("Survival"));
         assertTrue(signText(world.instance().getBlock(20, 64, -14)).contains("Bedwars"));
@@ -70,7 +70,7 @@ class LobbyWorldTest {
 
     @Test
     void selectorPositionIsAnOpenDoorOfItsHouse(Env env) {
-        LobbyWorld world = LobbyWorld.create(env.process().instance(), SEED);
+        LobbyWorld world = LobbyWorld.create(env.process().instance(), SEED, "Lanius");
 
         for (String server : new String[] {"Survival", "Bedwars", "SkyBlock", "Creative"}) {
             Pos door = world.selectorPosition(server);
@@ -81,8 +81,8 @@ class LobbyWorldTest {
 
     @Test
     void sameSeedGivesIdenticalBlocks(Env env) {
-        Instance first = LobbyWorld.create(env.process().instance(), SEED).instance();
-        Instance second = LobbyWorld.create(env.process().instance(), SEED).instance();
+        Instance first = LobbyWorld.create(env.process().instance(), SEED, "Lanius").instance();
+        Instance second = LobbyWorld.create(env.process().instance(), SEED, "Lanius").instance();
 
         for (int x = -34; x <= 34; x++) {
             for (int y = 58; y <= 72; y++) {
@@ -99,7 +99,7 @@ class LobbyWorldTest {
         Block firstRoof = null;
         boolean differs = false;
         for (long seed = 0; seed < 6 && !differs; seed++) {
-            Block roof = LobbyWorld.create(env.process().instance(), seed).instance().getBlock(-18, 68, -18);
+            Block roof = LobbyWorld.create(env.process().instance(), seed, "Lanius").instance().getBlock(-18, 68, -18);
             if (firstRoof == null) {
                 firstRoof = roof;
             } else {
@@ -112,7 +112,7 @@ class LobbyWorldTest {
 
     @Test
     void plazaSurfaceIsStoneGrassPathsAndFountainWater(Env env) {
-        Instance instance = LobbyWorld.create(env.process().instance(), SEED).instance();
+        Instance instance = LobbyWorld.create(env.process().instance(), SEED, "Lanius").instance();
 
         for (int x = -32; x <= 31; x++) {
             for (int z = -32; z <= 31; z++) {
@@ -126,7 +126,7 @@ class LobbyWorldTest {
 
     @Test
     void barrierWallsSurroundTheLobby(Env env) {
-        Instance instance = LobbyWorld.create(env.process().instance(), SEED).instance();
+        Instance instance = LobbyWorld.create(env.process().instance(), SEED, "Lanius").instance();
 
         assertEquals(Block.BARRIER, instance.getBlock(-33, 65, 0));
         assertEquals(Block.BARRIER, instance.getBlock(32, 65, 0));
@@ -134,7 +134,7 @@ class LobbyWorldTest {
 
     @Test
     void everyWaypointIsWalkable(Env env) {
-        LobbyWorld world = LobbyWorld.create(env.process().instance(), SEED);
+        LobbyWorld world = LobbyWorld.create(env.process().instance(), SEED, "Lanius");
 
         assertFalse(world.waypoints().isEmpty(), "the lobby has waypoints");
         for (Pos waypoint : world.waypoints()) {
@@ -146,7 +146,7 @@ class LobbyWorldTest {
 
     @Test
     void dayCycleRunsSlowerThanRealTime(Env env) {
-        Instance instance = LobbyWorld.create(env.process().instance(), SEED).instance();
+        Instance instance = LobbyWorld.create(env.process().instance(), SEED, "Lanius").instance();
 
         assertNotNull(instance.defaultClock(), "the instance has a default clock");
         assertTrue(instance.defaultClock().rate() > 0 && instance.defaultClock().rate() < 1,
@@ -155,7 +155,7 @@ class LobbyWorldTest {
 
     @Test
     void weatherChangesOccasionally(Env env) {
-        LobbyWorld world = LobbyWorld.create(env.process().instance(), SEED);
+        LobbyWorld world = LobbyWorld.create(env.process().instance(), SEED, "Lanius");
         Random random = new Random(SEED);
         boolean rained = false;
 

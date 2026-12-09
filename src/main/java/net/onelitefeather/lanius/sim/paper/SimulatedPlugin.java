@@ -59,6 +59,9 @@ public record SimulatedPlugin(String name, String version, List<String> authors,
         }
     }
 
+    /** Shown by {@code /discord}. The honeypot never shows a link, so the reply names no address. */
+    static final String DISCORD_REPLY = "Unser Discord wird gerade umgebaut – schau bald wieder vorbei!";
+
     static final String WORLDEDIT_DENIAL = "You don't have permission to do that.";
     static final String WORLDGUARD_DENIAL = "You don't have permission.";
     static final String COREPROTECT_DENIAL = "CoreProtect - You do not have permission to do that.";
@@ -99,8 +102,7 @@ public record SimulatedPlugin(String name, String version, List<String> authors,
                     PluginCommand.hidden("tab"))),
             new SimulatedPlugin("DiscordSRV", "1.27.0", List.of("Scarsz"), false,
                     "Discord and Minecraft chat bridge", "https://discordsrv.com", List.of(
-                    PluginCommand.player("discord",
-                            facts -> "Join our Discord: https://discord.example/" + slug(facts.serverName())),
+                    PluginCommand.player("discord", facts -> DISCORD_REPLY),
                     PluginCommand.hidden("discordsrv", "dsrv"))),
             new SimulatedPlugin("Citizens", "2.0.36", List.of("fullwall"), false,
                     "NPC plugin", "https://wiki.citizensnpcs.co", List.of(
@@ -167,8 +169,4 @@ public record SimulatedPlugin(String name, String version, List<String> authors,
                 .reduce((a, b) -> a + "; " + b).orElse("");
     }
 
-    /** A lower-case slug of the server name, used in placeholder links. */
-    static String slug(String name) {
-        return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "");
-    }
 }

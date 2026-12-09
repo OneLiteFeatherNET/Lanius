@@ -49,8 +49,8 @@ public final class ChatFormat {
         return Component.text(name + " left the game", NamedTextColor.YELLOW);
     }
 
-    /** A server broadcast: {@code [FeatherCraft] text}, in gold. */
-    public static Component broadcast(String text) {
-        return Component.text("[FeatherCraft] " + text, NamedTextColor.GOLD);
+    /** A server broadcast: {@code [serverName] text}, in gold. */
+    public static Component broadcast(String serverName, String text) {
+        return Component.text("[" + serverName + "] " + text, NamedTextColor.GOLD);
     }
 }

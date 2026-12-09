@@ -73,9 +73,9 @@ class ChatFormatTest {
     }
 
     @Test
-    void broadcastIsPrefixedWithFeatherCraftAndGold() {
-        Component broadcast = ChatFormat.broadcast("Server-Neustart heute um 4 Uhr.");
-        assertEquals("[FeatherCraft] Server-Neustart heute um 4 Uhr.", plain(broadcast));
+    void broadcastIsPrefixedWithTheServerNameAndGold() {
+        Component broadcast = ChatFormat.broadcast("Lanius", "Server-Neustart heute um 4 Uhr.");
+        assertEquals("[Lanius] Server-Neustart heute um 4 Uhr.", plain(broadcast));
         assertEquals(NamedTextColor.GOLD, broadcast.color());
     }
 }

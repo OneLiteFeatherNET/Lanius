@@ -232,7 +232,7 @@ class PaperCommandsTest {
     }
 
     @Test
-    void discordAnswersAnInviteOnThePlaceholderLinkFromTheServerName(Env env) {
-        assertEquals("Join our Discord: https://discord.example/lanius", visitor(env).run("discord"));
+    void discordAnswersWithoutAnyLink(Env env) {
+        assertEquals("Unser Discord wird gerade umgebaut \u2013 schau bald wieder vorbei!", visitor(env).run("discord"));
     }
 }

@@ -24,7 +24,7 @@ import java.util.UUID;
  * time from the injected clock. Each call asks the attached {@link NpcWalker} for a decision and applies it as a
  * straight-line move (teleport), a head and body turn, a jump or a sneak.
  */
-final class LobbyNpc extends Entity {
+public final class LobbyNpc extends Entity {
 
     /** Initial upward speed of a jump in blocks per second, equal to the player jump height of about 1.25 blocks. */
     private static final double JUMP_VELOCITY_BLOCKS_PER_SECOND = 8.4;
@@ -40,7 +40,7 @@ final class LobbyNpc extends Entity {
      * @param displayName the name shown above the NPC, equal to its tab-list name
      * @param skinIndex   which of the built-in default skins the integrator assigned; also varies the hat layer
      */
-    LobbyNpc(UUID uuid, String displayName, int skinIndex) {
+    public LobbyNpc(UUID uuid, String displayName, int skinIndex) {
         super(EntityType.PLAYER, uuid);
         this.displayName = Objects.requireNonNull(displayName, "displayName");
         this.skinIndex = skinIndex;
@@ -60,7 +60,7 @@ final class LobbyNpc extends Entity {
     }
 
     /** Sets the walker that decides this NPC's movement. Until it is set, {@link #step(long, Pos)} does nothing. */
-    void attach(NpcWalker walker) {
+    public void attach(NpcWalker walker) {
         this.walker = Objects.requireNonNull(walker, "walker");
     }
 
@@ -70,7 +70,7 @@ final class LobbyNpc extends Entity {
      * @param nowMillis      the current time from the injected clock
      * @param nearestVisitor the closest visitor, or {@code null}
      */
-    void step(long nowMillis, @Nullable Pos nearestVisitor) {
+    public void step(long nowMillis, @Nullable Pos nearestVisitor) {
         if (walker == null) {
             return;
         }

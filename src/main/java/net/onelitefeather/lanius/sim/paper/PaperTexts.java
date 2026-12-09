@@ -96,8 +96,6 @@ public final class PaperTexts {
                 .append(Component.newline())
                 .append(Component.text("Description: " + plugin.description()))
                 .append(Component.newline())
-                .append(Component.text("Website: " + plugin.website()))
-                .append(Component.newline())
                 .append(Component.text("Author(s): " + String.join(", ", plugin.authors())))
                 .build());
     }
@@ -248,16 +246,16 @@ public final class PaperTexts {
         return Component.text("* " + name + " " + text);
     }
 
-    /** {@code /vote}: fake vote links on reserved domains. */
+    /** {@code /vote}: the vote sites by name only; the honeypot advertises no address. */
     public static Component vote() {
         return Component.text()
                 .append(Component.text("Vote for the server:", NamedTextColor.GOLD))
                 .append(Component.newline())
-                .append(Component.text("1. https://vote1.feathercraft.example"))
+                .append(Component.text("1. Minecraft-Serverliste"))
                 .append(Component.newline())
-                .append(Component.text("2. https://vote2.feathercraft.example"))
+                .append(Component.text("2. Top-Serverliste"))
                 .append(Component.newline())
-                .append(Component.text("3. https://vote3.feathercraft.example"))
+                .append(Component.text("3. Vote-Liste"))
                 .build();
     }
 

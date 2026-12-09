@@ -230,7 +230,8 @@ class HoneypotPlayerTest {
     }
 
     private static LaniusConfig config(int maxPlayers) {
-        return LaniusConfig.from(Map.of("LANIUS_MAX_PLAYERS", Integer.toString(maxPlayers)));
+        return LaniusConfig.from(Map.of("LANIUS_MAX_PLAYERS", Integer.toString(maxPlayers),
+                "LANIUS_SIMULATION", "false"));
     }
 
     private static String plain(Component component) {

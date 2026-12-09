@@ -142,7 +142,7 @@ class HoneypotTrafficTest {
 
     @Test
     void aConnectionFromAnInternalAddressWritesNoRecordAndNoBytes(Env env) {
-        HoneypotFixture fixture = new HoneypotFixture(env, LaniusConfig.from(Map.of()), GeoLookup.NONE, SourceAddress::isPublic);
+        HoneypotFixture fixture = new HoneypotFixture(env, LaniusConfig.from(Map.of("LANIUS_SIMULATION", "false")), GeoLookup.NONE, SourceAddress::isPublic);
         SocketAddress internal = new InetSocketAddress("10.0.0.5", 40_000);
         FakeSocketChannel channel = new FakeSocketChannel(new FakeSelectorProvider(), internal);
         ByteTally tally = new ByteTally();

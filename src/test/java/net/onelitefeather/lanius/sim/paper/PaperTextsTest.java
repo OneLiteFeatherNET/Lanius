@@ -61,7 +61,6 @@ class PaperTextsTest {
     void pluginVersionAnswersTheBukkitFormWithoutCase() {
         assertEquals("EssentialsX version 2.21.0\n"
                 + "Description: The essential plugin for Minecraft servers\n"
-                + "Website: https://essentialsx.net\n"
                 + "Author(s): EssentialsX Team",
                 plain(PaperTexts.pluginVersion("essentialsx").orElseThrow()));
     }
@@ -204,11 +203,11 @@ class PaperTextsTest {
     }
 
     @Test
-    void voteShowsFakeLinksOnReservedDomains() {
+    void voteListsTheSitesByNameWithoutAnyLink() {
         assertEquals("Vote for the server:\n"
-                + "1. https://vote1.feathercraft.example\n"
-                + "2. https://vote2.feathercraft.example\n"
-                + "3. https://vote3.feathercraft.example", plain(PaperTexts.vote()));
+                + "1. Minecraft-Serverliste\n"
+                + "2. Top-Serverliste\n"
+                + "3. Vote-Liste", plain(PaperTexts.vote()));
     }
 
     @Test

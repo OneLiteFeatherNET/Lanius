@@ -21,7 +21,7 @@ class LobbyNpcTest {
 
     @Test
     void npcMovesAfterTenSecondsOfTicks(Env env) {
-        LobbyWorld world = LobbyWorld.create(env.process().instance(), 42L);
+        LobbyWorld world = LobbyWorld.create(env.process().instance(), 42L, "Lanius");
         Instance instance = world.instance();
         LobbyNpc npc = new LobbyNpc(new UUID(0L, 1L), "Example_12", 3);
         npc.attach(new NpcWalker(world.waypoints(), new Random(42L)));

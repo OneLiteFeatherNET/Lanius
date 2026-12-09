@@ -101,6 +101,24 @@ public final class Population {
         return List.of(change);
     }
 
+    /**
+     * Fills the online set up to the current target at once, without the cooldown, so that a fresh server already
+     * shows its population. Call it once, before the first {@link #step()}. Returns the joins it made.
+     */
+    public List<Change> prefill() {
+        List<Change> joins = new ArrayList<>();
+        Instant now = clock.instant();
+        int target = PopulationCurve.target(now, zone, seed, min, max);
+        while (online.size() < target) {
+            Change change = joinRegular(now);
+            if (change == null) {
+                break;
+            }
+            joins.add(change);
+        }
+        return joins;
+    }
+
     /** Snapshots of the online fake players, in the order they joined. */
     public List<OnlineFake> online() {
         List<OnlineFake> snapshot = new ArrayList<>(online.size());

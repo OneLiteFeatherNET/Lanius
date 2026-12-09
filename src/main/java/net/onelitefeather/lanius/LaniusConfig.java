@@ -3,7 +3,10 @@ package net.onelitefeather.lanius;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
+import java.time.DateTimeException;
 import java.time.Duration;
+import java.time.ZoneId;
+import java.util.Locale;
 import java.util.Map;
 
 /** Configuration read from environment variables. Parsing takes a map so tests never touch the process environment. */
@@ -14,12 +17,29 @@ record LaniusConfig(
         int maxPlayers,
         Duration idleTimeout,
         @Nullable Path geoCountryDb,
-        @Nullable Path geoAsnDb) {
+        @Nullable Path geoAsnDb,
+        boolean simulation,
+        String serverName,
+        int displayMaxPlayers,
+        int fakeMin,
+        int fakeMax,
+        ZoneId fakeZone,
+        long fakeSeed,
+        int paperBuild,
+        boolean queryEnabled,
+        int queryPort) {
 
     static final String DEFAULT_MOTD = "Welcome to our server";
     static final int DEFAULT_PORT = 25565;
     static final int DEFAULT_MAX_PLAYERS = 20;
     static final int DEFAULT_IDLE_SECONDS = 60;
+    static final String DEFAULT_SERVER_NAME = "Lanius";
+    static final int DEFAULT_DISPLAY_MAX_PLAYERS = 200;
+    static final int DEFAULT_FAKE_MIN = 20;
+    static final int DEFAULT_FAKE_MAX = 100;
+    static final String DEFAULT_FAKE_ZONE = "Europe/Berlin";
+    static final long DEFAULT_FAKE_SEED = 0x4C414E49_55530001L;
+    static final int DEFAULT_PAPER_BUILD = 112;
 
     LaniusConfig {
         if (maxPlayers < 0) {
@@ -27,6 +47,19 @@ record LaniusConfig(
         }
         if (idleTimeout == null || idleTimeout.isZero() || idleTimeout.isNegative()) {
             throw new IllegalArgumentException("LANIUS_IDLE_TIMEOUT must be a positive number of seconds");
+        }
+        if (displayMaxPlayers < 0) {
+            throw new IllegalArgumentException("LANIUS_DISPLAY_MAX_PLAYERS must not be negative: " + displayMaxPlayers);
+        }
+        if (fakeMin < 0 || fakeMin > fakeMax) {
+            throw new IllegalArgumentException("LANIUS_FAKE_MIN must be between 0 and LANIUS_FAKE_MAX, got "
+                    + fakeMin + " and " + fakeMax);
+        }
+        if (paperBuild <= 0) {
+            throw new IllegalArgumentException("LANIUS_PAPER_BUILD must be positive: " + paperBuild);
+        }
+        if (queryPort < 1 || queryPort > 65_535) {
+            throw new IllegalArgumentException("LANIUS_QUERY_PORT out of range: " + queryPort);
         }
     }
 
@@ -44,7 +77,58 @@ record LaniusConfig(
                 parseInt(env, "LANIUS_MAX_PLAYERS", DEFAULT_MAX_PLAYERS),
                 Duration.ofSeconds(parseInt(env, "LANIUS_IDLE_TIMEOUT", DEFAULT_IDLE_SECONDS)),
                 path(env, "LANIUS_GEO_COUNTRY_DB"),
-                path(env, "LANIUS_GEO_ASN_DB"));
+                path(env, "LANIUS_GEO_ASN_DB"),
+                flag(env, "LANIUS_SIMULATION", true),
+                serverName(env),
+                parseInt(env, "LANIUS_DISPLAY_MAX_PLAYERS", DEFAULT_DISPLAY_MAX_PLAYERS),
+                parseInt(env, "LANIUS_FAKE_MIN", DEFAULT_FAKE_MIN),
+                parseInt(env, "LANIUS_FAKE_MAX", DEFAULT_FAKE_MAX),
+                zone(value(env, "LANIUS_FAKE_ZONE", DEFAULT_FAKE_ZONE)),
+                parseLong(env, "LANIUS_FAKE_SEED", DEFAULT_FAKE_SEED),
+                parseInt(env, "LANIUS_PAPER_BUILD", DEFAULT_PAPER_BUILD),
+                flag(env, "LANIUS_QUERY_ENABLED", false),
+                parseInt(env, "LANIUS_QUERY_PORT", port));
+    }
+
+    /** Unset means the default; a value that is present but blank is refused, because the name is shown to visitors. */
+    private static String serverName(Map<String, String> env) {
+        String text = env.get("LANIUS_SERVER_NAME");
+        if (text != null && text.isBlank()) {
+            throw new IllegalArgumentException("LANIUS_SERVER_NAME must not be empty");
+        }
+        return value(env, "LANIUS_SERVER_NAME", DEFAULT_SERVER_NAME);
+    }
+
+    private static boolean flag(Map<String, String> env, String key, boolean fallback) {
+        String text = value(env, key, null);
+        if (text == null) {
+            return fallback;
+        }
+        return switch (text.toLowerCase(Locale.ROOT)) {
+            case "true", "on", "yes" -> true;
+            case "false", "off", "no" -> false;
+            default -> throw new IllegalArgumentException(key + " must be true or false, got: " + text);
+        };
+    }
+
+    private static ZoneId zone(String text) {
+        try {
+            return ZoneId.of(text);
+        } catch (DateTimeException e) {
+            throw new IllegalArgumentException("LANIUS_FAKE_ZONE is not a known time zone: " + text, e);
+        }
+    }
+
+    private static long parseLong(Map<String, String> env, String key, long fallback) {
+        String text = value(env, key, null);
+        if (text == null) {
+            return fallback;
+        }
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + " must be an integer, got: " + text, e);
+        }
     }
 
     private static int parsePort(String text, String bind) {
