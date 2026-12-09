@@ -34,6 +34,8 @@ Test class: `FakeIdentityPoolTest`. Seeded pool, no network, no sockets.
 - [ ] 2.4 Red: test that names of one seed recur on a later day: the regulars of the evening of day 1 are partly online on day 2.
 - [ ] 2.5 Red: test that session lengths vary across the pool and that every skin resolves to Minecraft's default skin, with no profile lookup.
 - [ ] 2.6 Green: `FakeIdentityPool` and `FakeIdentity` records.
+- [ ] 2.7 Red: test that the staff team of one seed has 1 Owner, 2 Admins, 4 Mods and 3 Supporters with LuckPerms-style prefixes, and that the same seed gives the same staff names on every start.
+- [ ] 2.8 Green: `StaffTeam` as a fixed roster with prefixes, derived from the seed.
 
 ## 3. Population stepper (red, green)
 
@@ -44,6 +46,8 @@ Test class: `FakePopulationStepperTest`. Injected `Clock` and a scheduler driven
 - [ ] 3.3 Red: test that a leave chooses a player whose simulated session length has ended.
 - [ ] 3.4 Red: test that no step runs more often than every few seconds of injected time.
 - [ ] 3.5 Green: `FakePopulationStepper` on one scheduler task.
+- [ ] 3.6 Red: test that at every 15-minute slot from 10:00 to 24:00 local time at least one Mod or Admin is online, and that the Owner is online only on some evenings, never before 18:00 local time.
+- [ ] 3.7 Green: `StaffPresence` rule, applied by `FakePopulationStepper`.
 
 ## 4. Ping identity, legacy ping and query (red, green)
 
@@ -75,6 +79,15 @@ Test classes: `PaperBrandTest`, `PaperCommandsTest`, `CommandCompletionTest`. Mi
 - [ ] 5.9 Red: test that unknown commands get "Unknown or incomplete command, see below for error".
 - [ ] 5.10 Red: test that completion of `/wa` includes `warp`, and completion of `/bukkit:` includes `bukkit:plugins` and `bukkit:version`.
 - [ ] 5.11 Green: the reply tables as data, the command registration with the namespaces, and the brand message on join.
+- [ ] 5.12 Red: test that a visitor is at permission level 0 after joining and after any command.
+- [ ] 5.13 Red: test that op, deop, gamemode, give, stop, reload, ban, kick, kill, tp, whitelist, fly, god, vanish, sudo and plugman are absent from the visitor's command tree and tab completion, and that each answers "Unknown or incomplete command, see below for error".
+- [ ] 5.14 Red: test that `/lp` and `/luckperms` answer the Bukkit no-permission message and change no permission.
+- [ ] 5.15 Red: test that every denied operator command writes one `command` record with its name before the reply, using the recorder of `add-honeypot-server`.
+- [ ] 5.16 Green: the hidden operator command set, the denial reply and the no-permission message for LuckPerms.
+- [ ] 5.17 Red: test that `/plugins` lists exactly the 25 plugins of the data table in Paper's sections, with a total of 25 and their fixed versions, and that `/version <plugin>` and the query plugins field use the same set.
+- [ ] 5.18 Red: test that the player commands of the plugins appear in tab completion under their namespaces, and that an admin command such as `/mv create` answers the Bukkit no-permission message.
+- [ ] 5.19 Red: test that `/mcmmo`, and the player commands of GriefPrevention, SkinsRestorer, DiscordSRV and EssentialsX, give the same believable fixed data on every answer, and that `/login` and `/register` keep their replies without storing a password.
+- [ ] 5.20 Green: the plugin data table, the plugin command registration with namespaces, and the fixed replies of the player commands.
 
 ## 6. Lobby generation (red, green)
 
@@ -117,6 +130,11 @@ Test classes: `NetworkFeelTest`, `FakeChatTest`, `ScriptedReactionsTest`, `Reply
 - [ ] 8.13 Red: test the rate limit: 50 mentions within 10 seconds give at most one reply, and 10 minutes of mentions give at most 6 replies.
 - [ ] 8.14 Red: test that fake chat and scripted replies write no `chat` record.
 - [ ] 8.15 Green: `NetworkFeel`, `FakeChat`, `ScriptedReactions` and `ReplyRateLimit`, with the pools as data.
+- [ ] 8.16 Red: test that staff entries come first in `/list` and in the tab list, in the order Owner, Admins, Mods, Supporters, before all other players.
+- [ ] 8.17 Red: test that staff post moderation notices and announcements from the line pool, and that a mute or kick message targets only a fake player, never the visitor.
+- [ ] 8.18 Red: test that a visitor's spam line or OP request gets a scripted warning or refusal from a staff name.
+- [ ] 8.19 Red: test that staff reactions share the rate limit of 8.13, so 50 spam lines within 10 seconds give at most one staff reply.
+- [ ] 8.20 Green: `StaffChat` and `StaffReactions`, using the existing `ReplyRateLimit`.
 
 ## 9. Telemetry guard (red, green)
 
@@ -138,6 +156,8 @@ Test class: `LaniusConfigSimulationTest`, using the map-based parser so no test 
 - [ ] 10.3 Red: test that `LANIUS_SIMULATION=off` disables fake players and the lobby, and that `LANIUS_QUERY_ENABLED=true` enables the query.
 - [ ] 10.4 Red: test that `LANIUS_FAKE_SEED` and `LANIUS_PAPER_BUILD` parse, and that unset values use the defaults recorded in the README.
 - [ ] 10.5 Green: the new fields of `LaniusConfig` and their parsing.
+- [ ] 10.6 Red: test that `LANIUS_SERVER_NAME` defaults to the value recorded in the README, is used in the lobby, scoreboard and broadcasts, and that an empty value is rejected with a message naming the variable.
+- [ ] 10.7 Green: the `LANIUS_SERVER_NAME` field of `LaniusConfig` and its use in the lobby, scoreboard and broadcasts.
 
 ## 11. Verification
 
