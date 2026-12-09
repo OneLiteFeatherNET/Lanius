@@ -43,7 +43,7 @@ Storage: both series go to Mimir with its 365-day retention, like the other coun
 
 **Decision:** the gauge is aggregated with `max` across pods in Strix (`max by (...)`, never `sum`). The counter is aggregated with `increase` per pod and then summed, because each event is counted once, on the pod where it happened.
 
-**Consequences:** the gauge counts only pods that report a sample; a pod that restarts shows its population from zero until its first collection. The aggregation rule is written here, in the change that defines the metrics, so that Strix and launchpad have one reference. The rule is repeated in the README of this change (task 8.1).
+**Consequences:** the gauge counts only pods that report a sample; a pod that restarts shows its population from zero until its first collection. The aggregation rule is written here, in the change that defines the metrics, so that Strix and launchpad have one reference. The rule is repeated in the project README by the code pull request (task 8.1).
 
 ### 3. Amending "fake players never produce telemetry"
 
