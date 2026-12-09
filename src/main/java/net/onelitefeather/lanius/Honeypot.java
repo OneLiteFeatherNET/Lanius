@@ -275,11 +275,10 @@ final class Honeypot {
         String raw = event.getCommand();
         String name = CommandNormalizer.name(raw);
         String counted = CommandNormalizer.normalize(raw);
-        boolean secret = name.equals("login") || name.equals("l") || name.equals("register") || name.equals("reg");
+        // Every AuthMe form carries a password, so none of them is recorded in full, with or without the simulation.
+        boolean secret = name.equals("login") || name.equals("l") || name.equals("register") || name.equals("reg")
+                || Simulation.isAuthCommand(name);
         boolean simulated = simulation != null;
-        if (simulated && Simulation.isAuthCommand(name)) {
-            secret = true;
-        }
 
         if (!session.silent()) {
             telemetry.command(counted);
