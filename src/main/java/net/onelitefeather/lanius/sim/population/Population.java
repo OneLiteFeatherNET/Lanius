@@ -17,7 +17,7 @@ import java.util.random.RandomGenerator;
 /**
  * The online set of fake players. {@link #step()} is called about once per second and moves the
  * set towards {@link PopulationCurve#target} by at most one join or one leave, and only after a
- * cooldown of 2 to 8 seconds. Staff rules: a MOD or ADMIN is online from 10:00 to midnight, and the
+ * cooldown of 5 to 8 seconds, so at most 12 changes fall in any 60 seconds. Staff rules: a MOD or ADMIN is online from 10:00 to midnight, and the
  * OWNER is online some evenings between 19:00 and 23:00. Fake players never take a connection.
  */
 public final class Population {
@@ -30,8 +30,8 @@ public final class Population {
     public record OnlineFake(FakeIdentity identity, int latencyMs, boolean afk, Instant since, Instant endsAt) {
     }
 
-    private static final int MIN_COOLDOWN_SECONDS = 2;
-    private static final int COOLDOWN_CHOICES = 7;
+    private static final int MIN_COOLDOWN_SECONDS = 5;
+    private static final int COOLDOWN_CHOICES = 4;
     private static final Duration MIN_SESSION = Duration.ofMinutes(10);
     private static final long SESSION_SPREAD_SECONDS = Duration.ofMinutes(170).toSeconds();
     private static final int MIN_LATENCY = 15;

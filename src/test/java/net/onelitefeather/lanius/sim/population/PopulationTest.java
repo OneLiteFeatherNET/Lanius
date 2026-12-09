@@ -61,7 +61,7 @@ class PopulationTest {
     }
 
     @Test
-    void twoChangesAreAtLeastTwoSecondsApart() {
+    void twoChangesAreAtLeastFiveSecondsApart() {
         MutableClock clock = clockAt(LocalDateTime.of(2026, 12, 9, 20, 0));
         Population population = population(clock, SEED);
         Instant previous = null;
@@ -73,7 +73,7 @@ class PopulationTest {
                 changes++;
                 if (previous != null) {
                     long gap = Duration.between(previous, now).toSeconds();
-                    assertTrue(gap >= 2, "changes " + gap + " seconds apart");
+                    assertTrue(gap >= 5, "changes " + gap + " seconds apart");
                 }
                 previous = now;
             }
@@ -84,23 +84,25 @@ class PopulationTest {
     }
 
     @Test
-    void joinsInAMinuteNeverExceedTheCooldownLimit() {
-        // With a cooldown of at least 2 seconds, one minute holds at most 30 changes. The
-        // spec's softer figure of 12 per minute is the average of a 2 to 8 second cooldown.
+    void atMostTwelveChangesFallInAnySixtySeconds() {
         MutableClock clock = clockAt(LocalDateTime.of(2026, 12, 9, 15, 0));
         Population population = population(clock, SEED);
-        int joins = 0;
+        List<Instant> changeTimes = new ArrayList<>();
 
-        for (int second = 0; second < 60; second++) {
-            for (Population.Change change : population.step()) {
-                if (change.joined()) {
-                    joins++;
-                }
+        for (int second = 0; second < SECONDS_PER_HOUR; second++) {
+            if (!population.step().isEmpty()) {
+                changeTimes.add(clock.instant());
             }
             clock.advance(Duration.ofSeconds(1));
         }
 
-        assertTrue(joins <= 30, "joins in one minute: " + joins);
+        for (Instant start : changeTimes) {
+            Instant end = start.plusSeconds(60);
+            long inWindow = changeTimes.stream()
+                    .filter(time -> !time.isBefore(start) && time.isBefore(end))
+                    .count();
+            assertTrue(inWindow <= 12, "changes in the minute from " + start + ": " + inWindow);
+        }
     }
 
     @Test
