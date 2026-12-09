@@ -28,6 +28,7 @@ import net.minestom.server.ping.Status;
 import net.minestom.server.timer.TaskSchedule;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
+import net.onelitefeather.lanius.sim.Interaction;
 import net.onelitefeather.lanius.sim.Simulation;
 import net.onelitefeather.lanius.sim.paper.QueryServer;
 import net.onelitefeather.lanius.wire.ClientUuidKind;
@@ -94,7 +95,9 @@ final class Honeypot {
     void start() {
         LoginStartOverride.install(process.server());
         if (config.simulation()) {
-            simulation = Simulation.start(process, simulationSettings(), clock, sessions::admittedCount);
+            simulation = Simulation.start(process, simulationSettings(), clock, sessions::admittedCount,
+                    this::onInteraction);
+            telemetry.simulatedPlayers(simulation::fakeCount);
             spawnWorld = simulation.lobbyInstance();
             if (config.queryEnabled()) {
                 query = simulation.openQuery(config.queryPort(), this::recordQuery);
@@ -288,6 +291,9 @@ final class Honeypot {
                 .put(Fields.TEXT, secret ? name : truncate(raw, TEXT_LIMIT))
                 .build());
         recordPayloads(session, raw, PayloadSource.COMMAND);
+        if (simulated) {
+            Interaction.ofCommand(raw).ifPresent(kind -> onInteraction(kind, event.getPlayer()));
+        }
 
         if (simulated && !secret) {
             // The registered Paper commands answer, or the unknown-command callback does.
@@ -295,6 +301,14 @@ final class Honeypot {
         }
         event.setCancelled(true);
         event.getPlayer().sendMessage(Component.text(reply(name)));
+    }
+
+    /** Counts a simulation interaction of a visitor, unless the source is silent (the self-check or an internal one). */
+    private void onInteraction(Interaction kind, Player visitor) {
+        Session session = sessions.forConnection(visitor.getPlayerConnection());
+        if (!session.silent()) {
+            telemetry.interaction(kind);
+        }
     }
 
     private void onChat(PlayerChatEvent event) {

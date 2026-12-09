@@ -7,11 +7,16 @@ import io.opentelemetry.api.metrics.LongCounter;
 import io.opentelemetry.api.metrics.Meter;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.common.CompletableResultCode;
+import net.onelitefeather.lanius.sim.Interaction;
 
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
 
-/** The seven counters of the telemetry contract. Attribute values are bounded; nothing identifying is ever a label. */
+/**
+ * The counters and gauges of the telemetry contract. Attribute values are bounded; nothing identifying is ever a
+ * label.
+ */
 final class Telemetry {
 
     static final String METER_NAME = "net.onelitefeather.lanius";
@@ -33,6 +38,7 @@ final class Telemetry {
     private final LongCounter chatMessages;
     private final LongCounter payloads;
     private final LongCounter bytes;
+    private final LongCounter simulationInteractions;
 
     Telemetry(OpenTelemetry otel) {
         this.otel = otel;
@@ -44,6 +50,21 @@ final class Telemetry {
         this.chatMessages = meter.counterBuilder("lanius.chat_messages").build();
         this.payloads = meter.counterBuilder("lanius.payloads").build();
         this.bytes = meter.counterBuilder("lanius.bytes").build();
+        this.simulationInteractions = meter.counterBuilder("lanius.simulation_interactions").build();
+    }
+
+    /**
+     * Registers the gauge {@code lanius.simulated_players}: each collection reads the number of fake players online.
+     * Only the simulation calls this, so the series is absent while the simulation is off.
+     */
+    void simulatedPlayers(IntSupplier online) {
+        otel.getMeter(METER_NAME).gaugeBuilder("lanius.simulated_players").ofLongs()
+                .buildWithCallback(measurement -> measurement.record(online.getAsInt()));
+    }
+
+    /** Counts one simulation interaction; the only attribute is {@code kind}. */
+    void interaction(Interaction kind) {
+        simulationInteractions.add(1, Attributes.builder().put(KIND, kind.contractName()).build());
     }
 
     void handshake(String intent, int protocolVersion, String country) {

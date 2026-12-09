@@ -66,7 +66,9 @@ class SimulationHoneypotTest {
             assertEquals(0L, fixture.counter(counter), counter + " is not counted for fake players");
         }
         assertEquals(0, fixture.metrics.collectAllMetrics().stream()
-                .mapToInt(metric -> metric.getData().getPoints().size()).sum(), "no metric point changed");
+                .filter(metric -> !metric.getName().equals("lanius.simulated_players"))
+                .mapToInt(metric -> metric.getData().getPoints().size()).sum(),
+                "no metric point changed, except the population gauge of the simulation");
     }
 
     @Test
