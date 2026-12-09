@@ -84,6 +84,10 @@ Test classes: `PaperBrandTest`, `PaperCommandsTest`, `CommandCompletionTest`. Mi
 - [ ] 5.14 Red: test that `/lp` and `/luckperms` answer the Bukkit no-permission message and change no permission.
 - [ ] 5.15 Red: test that every denied operator command writes one `command` record with its name before the reply, using the recorder of `add-honeypot-server`.
 - [ ] 5.16 Green: the hidden operator command set, the denial reply and the no-permission message for LuckPerms.
+- [ ] 5.17 Red: test that `/plugins` lists exactly the 25 plugins of the data table in Paper's sections, with a total of 25 and their fixed versions, and that `/version <plugin>` and the query plugins field use the same set.
+- [ ] 5.18 Red: test that the player commands of the plugins appear in tab completion under their namespaces, and that an admin command such as `/mv create` answers the Bukkit no-permission message.
+- [ ] 5.19 Red: test that `/mcmmo`, and the player commands of GriefPrevention, SkinsRestorer, DiscordSRV and EssentialsX, give the same believable fixed data on every answer, and that `/login` and `/register` keep their replies without storing a password.
+- [ ] 5.20 Green: the plugin data table, the plugin command registration with namespaces, and the fixed replies of the player commands.
 
 ## 6. Lobby generation (red, green)
 
@@ -152,6 +156,8 @@ Test class: `LaniusConfigSimulationTest`, using the map-based parser so no test 
 - [ ] 10.3 Red: test that `LANIUS_SIMULATION=off` disables fake players and the lobby, and that `LANIUS_QUERY_ENABLED=true` enables the query.
 - [ ] 10.4 Red: test that `LANIUS_FAKE_SEED` and `LANIUS_PAPER_BUILD` parse, and that unset values use the defaults recorded in the README.
 - [ ] 10.5 Green: the new fields of `LaniusConfig` and their parsing.
+- [ ] 10.6 Red: test that `LANIUS_SERVER_NAME` defaults to the value recorded in the README, is used in the lobby, scoreboard and broadcasts, and that an empty value is rejected with a message naming the variable.
+- [ ] 10.7 Green: the `LANIUS_SERVER_NAME` field of `LaniusConfig` and its use in the lobby, scoreboard and broadcasts.
 
 ## 11. Verification
 

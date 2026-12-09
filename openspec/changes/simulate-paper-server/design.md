@@ -194,6 +194,7 @@ The commands listed in the proposal answer with the texts of Paper and Essential
 | `LANIUS_PAPER_BUILD` | open question | build number in the version text |
 | `LANIUS_SIMULATION` | on | switch for all fake players and the lobby |
 | `LANIUS_QUERY_ENABLED` | off | GameSpy4 query responder |
+| `LANIUS_SERVER_NAME` | fixed value in code | server name in the lobby, scoreboard and broadcasts; default settled in task 10 |
 
 Defaults for `LANIUS_FAKE_SEED` and `LANIUS_PAPER_BUILD` are settled in task 10 and recorded in the README.
 

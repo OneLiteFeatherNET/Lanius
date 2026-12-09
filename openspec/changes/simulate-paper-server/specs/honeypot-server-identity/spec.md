@@ -189,3 +189,45 @@ THE honeypot SHALL keep every visitor at permission level 0 and SHALL hide the o
 - **GIVEN** a visitor who sends `/op visitor`
 - **WHEN** the command is handled
 - **THEN** one `command` record with the name `op` is written before the reply is sent
+
+### Requirement: The 25 best-known plugins are simulated
+
+THE honeypot SHALL simulate exactly the 25 plugins of one fixed data table, each with a fixed version. THE honeypot SHALL show them in `/plugins` in Paper's format, in `/version <plugin>` and in the query plugins field. THE honeypot SHALL show each plugin's player commands and their namespaced forms, and SHALL answer its admin commands as for a non-permitted player. THE honeypot SHALL keep AuthMe's `/login` and `/register` replies and SHALL NOT store any password.
+
+#### Scenario: Plugin set
+
+- **GIVEN** the plugin data table
+- **WHEN** its entries are counted
+- **THEN** there are exactly 25: EssentialsX, EssentialsXChat, EssentialsXSpawn, LuckPerms, Vault, WorldEdit, WorldGuard, CoreProtect, Multiverse-Core, ProtocolLib, PlaceholderAPI, TAB, DiscordSRV, Citizens, ViaVersion, ViaBackwards, Geyser-Spigot, floodgate, AuthMe, SkinsRestorer, GriefPrevention, mcMMO, DecentHolograms, Chunky and spark
+
+#### Scenario: Plugins list format
+
+- **WHEN** a visitor sends `/plugins`
+- **THEN** the reply uses Paper's sections, "Paper Plugins" and "Bukkit Plugins", with a total of 25 entries and each entry's version
+- **AND** the reply is the same on every answer
+
+#### Scenario: Version of one plugin
+
+- **WHEN** a visitor sends `/version EssentialsX`
+- **THEN** the reply shows EssentialsX with its fixed version from the data table
+
+#### Scenario: Player commands and namespaces
+
+- **WHEN** a visitor asks for tab completion of `/ess`
+- **THEN** the completion includes the player commands of the EssentialsX plugins under the `essentials:` namespace
+
+#### Scenario: Admin command denied
+
+- **WHEN** a visitor sends `/mv create` (a Multiverse-Core admin command)
+- **THEN** the reply is the Bukkit no-permission message
+
+#### Scenario: Believable fixed data
+
+- **WHEN** a visitor sends `/mcmmo` twice
+- **THEN** both replies are the same believable fixed data, and the same holds for the player commands of GriefPrevention, SkinsRestorer, DiscordSRV and EssentialsX
+
+#### Scenario: AuthMe replies unchanged
+
+- **WHEN** a visitor sends `/login hunter2`
+- **THEN** the reply is "Logged in successfully."
+- **AND** the record contains only the command name `login`
