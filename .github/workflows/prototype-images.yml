@@ -61,4 +61,7 @@ jobs:
       context: "docker-context"
       dockerfile: "docker-context/Dockerfile"
       artifact-name: "lanius-context"
+      # Large layers time out at Harbor behind Cloudflare (http 524), so upload smaller chunks, one layer at a time.
+      blob-chunk: "16777216"
+      req-concurrent: "1"
     secrets: inherit
