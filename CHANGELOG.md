@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.4.0...v1.4.1) (2026-12-09)
+
+
+### Documentation
+
+* **openspec:** propose measure-simulation ([#20](https://github.com/OneLiteFeatherNET/Lanius/issues/20)) ([1444edd](https://github.com/OneLiteFeatherNET/Lanius/commit/1444edd7ca1335f4e85975eb3951a2b327803829))
+
 ## [1.4.0](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.3.0...v1.4.0) (2026-12-09)
 
 
