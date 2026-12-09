@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.3.0...v1.4.0) (2026-12-09)
+
+
+### Features
+
+* **honeypot:** generate realistic fake player names ([#18](https://github.com/OneLiteFeatherNET/Lanius/issues/18)) ([a48eb0e](https://github.com/OneLiteFeatherNET/Lanius/commit/a48eb0ecb644126690b83936dc259c2fcff4c266))
+
 ## [1.3.0](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.2.1...v1.3.0) (2026-12-09)
 
 
