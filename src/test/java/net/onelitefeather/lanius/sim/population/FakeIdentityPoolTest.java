@@ -1,18 +1,25 @@
 package net.onelitefeather.lanius.sim.population;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class FakeIdentityPoolTest {
@@ -131,11 +138,94 @@ class FakeIdentityPoolTest {
         assertThrows(IllegalArgumentException.class, () -> new FakeIdentityPool(1L, 9));
     }
 
+    @Test
+    void repeatCapIsAtLeastFourAndIsEightyNamesPerUseForLargerPools() {
+        assertEquals(4, FakeIdentityPool.maxUses(100));
+        assertEquals(6, FakeIdentityPool.maxUses(500));
+    }
+
+    /**
+     * Splits each name into its letter runs (digits, underscores and CamelCase boundaries separate them)
+     * and counts every run that is an entry of the word lists. Affixes such as xX, TTV or Playz are not in the lists.
+     */
+    @Test
+    void noWordListEntryIsUsedMoreThanTheRepeatCapInAFiveHundredNamePool() {
+        List<String> names = names(new FakeIdentityPool(20261209L, 500), 500);
+        Set<String> contentWords = contentWords();
+        Map<String, Integer> uses = new HashMap<>();
+        for (String name : names) {
+            for (String part : letterRuns(name)) {
+                if (contentWords.contains(part)) {
+                    uses.merge(part, 1, Integer::sum);
+                }
+            }
+        }
+        int cap = FakeIdentityPool.maxUses(500);
+
+        for (Map.Entry<String, Integer> entry : uses.entrySet()) {
+            assertTrue(entry.getValue() <= cap,
+                    "word '" + entry.getKey() + "' is used " + entry.getValue() + " times, cap is " + cap);
+        }
+    }
+
+    /** Reserved names are a private list; this checks the well-known ones the list must contain. */
+    @Test
+    void noNameOfAFiveHundredNamePoolContainsAReservedName() {
+        List<String> names = names(new FakeIdentityPool(20261209L, 500), 500);
+        List<String> reserved = List.of("notch", "jeb_", "dinnerbone", "dream", "technoblade", "tommyinnit",
+                "herobrine", "grumm", "gronkh", "paluten", "rewinside", "stegi", "zombey", "palle", "dner",
+                "taddl", "ardy", "minecraft", "mojang", "admin", "owner", "moderator", "console", "server");
+
+        for (String name : names) {
+            String lower = name.toLowerCase(Locale.ROOT);
+            for (String word : reserved) {
+                assertFalse(lower.contains(word), "name " + name + " contains reserved '" + word + "'");
+            }
+        }
+    }
+
+    /**
+     * Counts the name families a 500-name pool shows: underscore, birth year 1990-2012, xX prefix,
+     * no digit at all, and CamelCase. Each family must appear at least once for the seed.
+     */
+    @Test
+    void fiveHundredNamePoolShowsAtLeastFiveNamePatternFamilies() {
+        List<String> names = names(new FakeIdentityPool(20261209L, 500), 500);
+        Map<String, Predicate<String>> families = new LinkedHashMap<>();
+        families.put("underscore", name -> name.contains("_"));
+        families.put("birth year 1990-2012", name -> name.matches(".*(199\\d|200\\d|201[0-2])$"));
+        families.put("xX prefix", name -> name.startsWith("xX"));
+        families.put("no digit", name -> name.chars().noneMatch(Character::isDigit));
+        families.put("CamelCase", name -> name.matches(".*[a-z][A-Z].*"));
+
+        List<String> present = families.entrySet().stream()
+                .filter(family -> names.stream().anyMatch(family.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
+
+        assertTrue(present.size() >= 5, "name families present: " + present);
+    }
+
     private static long countRank(List<FakeIdentity> identities, Rank rank) {
         return identities.stream().filter(identity -> identity.rank() == rank).count();
     }
 
     private static List<String> names(FakeIdentityPool pool, int count) {
         return pool.all().stream().limit(count).map(FakeIdentity::name).toList();
+    }
+
+    private static Set<String> contentWords() {
+        return Stream.of(FakeIdentityPool.FIRST_NAMES, FakeIdentityPool.WORDS, FakeIdentityPool.COLORS)
+                .flatMap(Arrays::stream)
+                .map(word -> word.toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+    }
+
+    private static List<String> letterRuns(String name) {
+        String spaced = name.replaceAll("([a-z])([A-Z])", "$1 $2").replaceAll("([A-Z])([A-Z][a-z])", "$1 $2");
+        return Arrays.stream(spaced.split("[^A-Za-z]+"))
+                .filter(run -> !run.isEmpty())
+                .map(run -> run.toLowerCase(Locale.ROOT))
+                .toList();
     }
 }
