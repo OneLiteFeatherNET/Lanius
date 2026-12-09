@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.0](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.2.1...v1.3.0) (2026-12-09)
+
+
+### Features
+
+* **honeypot:** simulate a busy paper server ([#16](https://github.com/OneLiteFeatherNET/Lanius/issues/16)) ([8ab3ca8](https://github.com/OneLiteFeatherNET/Lanius/commit/8ab3ca8341b08b958f9a3a1d850e7f9d5a8ed9d9))
+
+
+### Documentation
+
+* **openspec:** amend simulate-paper-server with simulated staff ([#15](https://github.com/OneLiteFeatherNET/Lanius/issues/15)) ([09091de](https://github.com/OneLiteFeatherNET/Lanius/commit/09091def5799678e4d72bd97b19ee7cb8381099d))
+* **openspec:** propose simulate-paper-server ([#13](https://github.com/OneLiteFeatherNET/Lanius/issues/13)) ([bf1f188](https://github.com/OneLiteFeatherNET/Lanius/commit/bf1f188c7a552af66a419908a126efacedbb5632))
+
 ## [1.2.1](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.2.0...v1.2.1) (2026-12-06)
 
 
