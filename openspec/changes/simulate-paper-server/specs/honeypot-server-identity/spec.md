@@ -1,0 +1,157 @@
+## ADDED Requirements
+
+### Requirement: Status ping presents a Paper server
+
+WHEN a client requests the server status, THE honeypot SHALL answer with the version name `Paper <MC version>` taken from `MinecraftServer.VERSION_NAME`, with the protocol version `MinecraftServer.PROTOCOL_VERSION`, the MOTD from configuration, and a 64x64 PNG favicon shipped as a resource.
+
+#### Scenario: Version name
+
+- **GIVEN** the honeypot runs Minestom 2026.10.07-26.2
+- **WHEN** a client requests the status
+- **THEN** the version name starts with `Paper ` and ends with `MinecraftServer.VERSION_NAME`
+- **AND** the protocol version equals `MinecraftServer.PROTOCOL_VERSION`
+
+#### Scenario: Favicon
+
+- **GIVEN** the favicon resource
+- **WHEN** it is decoded
+- **THEN** it is a PNG of 64 by 64 pixels
+
+#### Scenario: MOTD
+
+- **GIVEN** `LANIUS_MOTD` is set
+- **WHEN** a client requests the status
+- **THEN** the description equals the configured MOTD
+
+### Requirement: Status counts combine fake and admitted players
+
+THE honeypot SHALL report as the online count the sum of the online fake players and the admitted real players. THE honeypot SHALL report as the maximum the configured `LANIUS_DISPLAY_MAX_PLAYERS` (default 200), independent of `LANIUS_MAX_PLAYERS`. THE honeypot SHALL include in the player sample up to 12 names drawn from the online fake population.
+
+#### Scenario: Counts
+
+- **GIVEN** 37 online fake players and 2 admitted real players
+- **WHEN** a client requests the status
+- **THEN** the online count is 39
+- **AND** the maximum is `LANIUS_DISPLAY_MAX_PLAYERS`
+
+#### Scenario: Sample size
+
+- **GIVEN** 80 online fake players
+- **WHEN** a client requests the status
+- **THEN** the player sample has 12 entries, all names of online fake players
+
+#### Scenario: Sample with few players
+
+- **GIVEN** 5 online fake players
+- **WHEN** a client requests the status
+- **THEN** the player sample has 5 entries
+
+### Requirement: Joining sends the Paper brand
+
+WHEN a visitor joins, THE honeypot SHALL send the `minecraft:brand` plugin message with the value `Paper`.
+
+#### Scenario: Brand on join
+
+- **GIVEN** a visitor who is admitted
+- **WHEN** the visitor reaches play
+- **THEN** a `minecraft:brand` message with the value `Paper` has been sent to the visitor
+
+### Requirement: Version and plugin commands answer like Paper
+
+WHEN a visitor sends `/version`, `/ver`, `/about`, `/plugins`, `/pl`, `/help` or `/?`, THE honeypot SHALL answer in Paper's style. The version text SHALL read "This server is running Paper version <mc>-<build>-<hash> (Implementing API version <mc>-R0.1-SNAPSHOT)" with the configured `LANIUS_PAPER_BUILD`. The plugin list SHALL be a fixed list of common plugins such as EssentialsX, LuckPerms, WorldEdit, WorldGuard, Vault and CoreProtect.
+
+#### Scenario: Version text
+
+- **GIVEN** `LANIUS_PAPER_BUILD` is 1234
+- **WHEN** a visitor sends `/version`
+- **THEN** the reply reads "This server is running Paper version <mc>-1234-<hash> (Implementing API version <mc>-R0.1-SNAPSHOT)"
+
+#### Scenario: Plugin list
+
+- **WHEN** a visitor sends `/plugins`
+- **THEN** the reply lists a fixed set of plugins that includes EssentialsX, LuckPerms, WorldEdit, WorldGuard, Vault and CoreProtect
+- **AND** the list is the same on every answer
+
+#### Scenario: Aliases
+
+- **WHEN** a visitor sends `/ver`, `/about`, `/pl` or `/?`
+- **THEN** the reply equals the reply to the full command name
+
+### Requirement: List, TPS, ping and teleport commands are consistent
+
+WHEN a visitor sends `/list`, THE honeypot SHALL show the same online count and the same names as the tab list and the status ping. WHEN a visitor sends `/tps`, THE honeypot SHALL show a TPS between 19.9 and 20.0 in Paper's format. WHEN a visitor sends `/ping`, THE honeypot SHALL show the visitor's own latency. WHEN a visitor sends `/spawn`, `/hub` or `/lobby`, THE honeypot SHALL teleport the visitor to the lobby spawn.
+
+#### Scenario: List matches tab list
+
+- **GIVEN** the population and the tab list at one moment
+- **WHEN** a visitor sends `/list`
+- **THEN** the count and the names equal those of the tab list and the status ping
+
+#### Scenario: TPS
+
+- **WHEN** a visitor sends `/tps`
+- **THEN** the three TPS values are between 19.9 and 20.0
+
+#### Scenario: Own ping
+
+- **GIVEN** a visitor with a measured latency
+- **WHEN** the visitor sends `/ping`
+- **THEN** the reply shows that latency
+
+#### Scenario: Spawn alias
+
+- **GIVEN** a visitor standing away from spawn
+- **WHEN** the visitor sends `/hub`
+- **THEN** the visitor is teleported to the lobby spawn
+
+### Requirement: Essentials-style commands answer like EssentialsX
+
+WHEN a visitor sends `/tpa`, `/home`, `/sethome`, `/warp`, `/msg`, `/r` or `/me`, THE honeypot SHALL answer in EssentialsX style. `/msg` and `/r` SHALL answer according to the reaction rules of the lobby capability.
+
+#### Scenario: Home
+
+- **WHEN** a visitor sends `/home`
+- **THEN** the reply is in EssentialsX style and states that no home is set, or teleports the visitor to spawn
+
+#### Scenario: Unknown target
+
+- **WHEN** a visitor sends `/tpa` to a name that is not online
+- **THEN** the reply states that the player is not online
+
+### Requirement: Tab completion exposes commands and namespaces
+
+THE honeypot SHALL offer every command it answers in tab completion, and SHALL offer each of them under the namespaces `minecraft:`, `bukkit:`, `paper:` and `essentials:` where a real Paper server does.
+
+#### Scenario: Namespaced completion
+
+- **WHEN** a visitor types `/bukkit:` and asks for completion
+- **THEN** the completion includes `bukkit:plugins` and `bukkit:version`
+
+#### Scenario: Plain completion
+
+- **WHEN** a visitor types `/wa` and asks for completion
+- **THEN** the completion includes `warp`
+
+### Requirement: Commands are recorded before any reply
+
+THE honeypot SHALL record every command as today before it sends any reply, including the commands added by this change. THE honeypot SHALL keep the replies of `/login` and `/register` unchanged.
+
+#### Scenario: Recording order
+
+- **GIVEN** a visitor who sends `/list`
+- **WHEN** the command is handled
+- **THEN** the `command` record is written before the reply is sent
+
+#### Scenario: Login reply unchanged
+
+- **WHEN** a visitor sends `/login` with any text
+- **THEN** the reply is "Logged in successfully."
+
+### Requirement: Unknown commands get Paper's reply
+
+WHEN a visitor sends a command that the honeypot does not answer, THE honeypot SHALL reply "Unknown or incomplete command, see below for error" in Paper's style.
+
+#### Scenario: Unknown command
+
+- **WHEN** a visitor sends `/nosuchcommand`
+- **THEN** the reply is "Unknown or incomplete command, see below for error"
