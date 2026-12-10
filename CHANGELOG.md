@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.5.0](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.4.1...v1.5.0) (2026-12-10)
+
+
+### Features
+
+* **honeypot:** add legacy ping, plugin channels and daily restart ([#27](https://github.com/OneLiteFeatherNET/Lanius/issues/27)) ([907e866](https://github.com/OneLiteFeatherNET/Lanius/commit/907e866183abacf5652f023a713787a06121095d))
+
+
+### Bug Fixes
+
+* **honeypot:** align simulated players across pods ([#25](https://github.com/OneLiteFeatherNET/Lanius/issues/25)) ([06a1b11](https://github.com/OneLiteFeatherNET/Lanius/commit/06a1b11effa4ebd93cb66bbe14adc45677e310e7))
+
+
+### Documentation
+
+* **openspec:** propose align-simulation-across-pods and deepen-paper-simulation ([#23](https://github.com/OneLiteFeatherNET/Lanius/issues/23)) ([83bb656](https://github.com/OneLiteFeatherNET/Lanius/commit/83bb656f82ef5ee373f97a94b277815b4d87effa))
+* **openspec:** revise the online set of align-simulation-across-pods to seats ([#26](https://github.com/OneLiteFeatherNET/Lanius/issues/26)) ([2cb0bab](https://github.com/OneLiteFeatherNET/Lanius/commit/2cb0babdd15cc884feb80d745d7b7d3eb8d47065))
+
 ## [1.4.1](https://github.com/OneLiteFeatherNET/Lanius/compare/v1.4.0...v1.4.1) (2026-12-09)
 
 
