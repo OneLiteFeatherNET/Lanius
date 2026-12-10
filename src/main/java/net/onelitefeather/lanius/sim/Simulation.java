@@ -41,6 +41,7 @@ import net.onelitefeather.lanius.sim.population.FakeIdentity;
 import net.onelitefeather.lanius.sim.population.FakeIdentityPool;
 import net.onelitefeather.lanius.sim.population.Population;
 import net.onelitefeather.lanius.sim.population.Rank;
+import net.onelitefeather.lanius.sim.population.Restart;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -129,7 +130,7 @@ public final class Simulation {
     private long tick;
 
     private Simulation(ServerProcess process, Settings settings, Clock clock, IntSupplier admitted,
-                       InteractionSink interactions) {
+                       InteractionSink interactions, Restart restart) {
         this.process = process;
         this.settings = settings;
         this.clock = clock;
@@ -138,7 +139,8 @@ public final class Simulation {
         long seed = settings.seed();
         this.pool = new FakeIdentityPool(seed, poolSize(settings.fakeMax()));
         this.random = new Random(seed);
-        this.population = new Population(pool, clock, settings.zone(), seed, settings.fakeMin(), settings.fakeMax());
+        this.population = new Population(pool, clock, settings.zone(), seed, settings.fakeMin(), settings.fakeMax(),
+                restart);
         this.chat = new ChatScheduler(new Random(seed ^ 0xC4A7L));
         this.reactions = new ReactionEngine(new Random(seed ^ 0x2EACL), ChatLines.builtIn());
         this.lobby = LobbyWorld.create(process.instance(), seed, settings.serverName());
@@ -154,8 +156,14 @@ public final class Simulation {
      */
     public static Simulation start(ServerProcess process, Settings settings, Clock clock, IntSupplier admitted,
                                    InteractionSink interactions) {
+        return start(process, settings, clock, admitted, interactions, Restart.disabled());
+    }
+
+    /** As {@link #start(ServerProcess, Settings, Clock, IntSupplier, InteractionSink)}, with the daily restart's ramp. */
+    public static Simulation start(ServerProcess process, Settings settings, Clock clock, IntSupplier admitted,
+                                   InteractionSink interactions, Restart restart) {
         MinecraftServer.setBrandName("Paper");
-        Simulation simulation = new Simulation(process, settings, clock, admitted, interactions);
+        Simulation simulation = new Simulation(process, settings, clock, admitted, interactions, restart);
         simulation.register();
         return simulation;
     }

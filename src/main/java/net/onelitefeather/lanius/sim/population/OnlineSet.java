@@ -54,9 +54,16 @@ public final class OnlineSet {
     private final long seed;
     private final int min;
     private final int max;
+    private final Restart restart;
 
     public OnlineSet(FakeIdentityPool pool, ZoneId zone, long seed, int min, int max) {
+        this(pool, zone, seed, min, max, Restart.disabled());
+    }
+
+    /** @param restart caps the online count during the daily restart's downtime and ramp */
+    public OnlineSet(FakeIdentityPool pool, ZoneId zone, long seed, int min, int max, Restart restart) {
         Objects.requireNonNull(pool, "pool");
+        this.restart = Objects.requireNonNull(restart, "restart");
         this.zone = Objects.requireNonNull(zone, "zone");
         if (min < 0 || min > max) {
             throw new IllegalArgumentException("bounds must satisfy 0 <= min <= max: " + min + ", " + max);
@@ -93,7 +100,7 @@ public final class OnlineSet {
 
     /** The online fake players at {@code now}, staff first, then the holders of the filled seats. */
     public List<FakeIdentity> at(Instant now) {
-        int target = PopulationCurve.target(now, zone, seed, min, max);
+        int target = restart.cap(now, PopulationCurve.target(now, zone, seed, min, max));
         List<FakeIdentity> members = new ArrayList<>(target);
         for (FakeIdentity staff : staffAt(now)) {
             if (members.size() < target) {
