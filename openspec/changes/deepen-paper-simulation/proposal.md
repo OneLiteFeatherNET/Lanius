@@ -15,7 +15,7 @@ BLUF: this change adds three behaviours that a real Paper server has. Legacy pin
 ## What Changes
 
 - **Legacy server list ping:** the three legacy forms (`0xFE` alone for beta, `0xFE 0x01` for 1.4 to 1.5, and `0xFE 0x01 0xFA` with `MC|PingHost` for 1.6) get the same MOTD, online count, maximum and `Paper <version>` as the modern status. They are answered at the accepted socket, before Minestom decodes the bytes, because Minestom does not dispatch the legacy packet in the pinned version (design.md, decision 1). Each legacy ping is recorded as a handshake with intent `legacy`.
-- **Plugin channel registration:** after login the server sends `minecraft:register` with the one channel that a simulated plugin publicly uses: `WECUI`, registered by WorldEdit (design.md, decision 3). Incoming plugin messages stay ignored except the brand. The channels that the client sends are not recorded beyond the brand, as today.
+- **Plugin channel registration:** after login the server sends `minecraft:register` with the one channel that a simulated plugin publicly uses: `worldedit:cui`, registered by WorldEdit (design.md, decision 3). Incoming plugin messages stay ignored except the brand. The channels that the client sends are not recorded beyond the brand, as today.
 - **Daily restart:** `LANIUS_RESTART_AT` (local `HH:mm`, default `04:00`, empty disables) in the zone of `LANIUS_FAKE_ZONE`. Countdown lines at 15, 5 and 1 minutes and at 10 to 1 seconds, in mixed German and English. At the restart instant, real visitors are disconnected with Paper's shutdown message (`Server closed`). For 45 to 90 seconds (per date, from the seed) status pings, legacy pings and logins get no answer and the connection is closed. Afterwards fake players rejoin over ten minutes until the curve is reached.
 - **Telemetry marks:** connections during the downtime are recorded exactly as now, and their `handshake` and `login` events carry the boolean attribute `lanius.downtime`. Legacy pings carry `lanius.ping_kind`. No metric gets a new label or a new name.
 
@@ -51,5 +51,5 @@ Nothing new is stored. The restart config is not personal. The new attributes ar
 
 ## Open questions
 
-- Whether real Paper 1.21 publishes `WECUI` as the bare identifier or in a namespaced form in `minecraft:register`. Verified with a packet capture against a real Paper server during apply (manual).
+- That a real Paper 1.21 server with WorldEdit lists `worldedit:cui` in `minecraft:register`, as the WorldEdit source says. Confirmed with a packet capture during apply (manual).
 - Whether the probes of the Kubernetes deployment reach Lanius from internal addresses only. The repository does not hold the probe definitions; a check against Kubernetes-FLUX is needed before the restart goes live (manual).

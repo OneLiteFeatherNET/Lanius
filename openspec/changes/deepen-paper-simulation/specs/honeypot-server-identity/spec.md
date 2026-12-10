@@ -2,13 +2,13 @@
 
 ### Requirement: Plugin channels are registered like Paper
 
-AFTER a visitor's login, THE honeypot SHALL send the plugin message `minecraft:register` listing exactly the plugin channels that a simulated plugin publicly uses, and no other channel. The list SHALL contain `WECUI` for WorldEdit and nothing for a simulated plugin without public evidence. Each channel SHALL be listed in design.md with its plugin and source.
+AFTER a visitor's login, THE honeypot SHALL send the plugin message `minecraft:register` listing exactly the plugin channels that a simulated plugin publicly uses, and no other channel. The list SHALL contain `worldedit:cui` for WorldEdit and nothing for a simulated plugin without public evidence. Each channel SHALL be listed in design.md with its plugin and source.
 
 #### Scenario: Registration after login
 
 - **GIVEN** a visitor who has logged in to the lobby
 - **WHEN** the visitor is spawned
-- **THEN** a `minecraft:register` message is sent after the `minecraft:brand` message and lists `WECUI`
+- **THEN** a `minecraft:register` message is sent after the `minecraft:brand` message and lists `worldedit:cui`
 
 #### Scenario: No invented channel
 

@@ -56,10 +56,10 @@ WHILE the honeypot simulates the population, THE honeypot SHALL derive the joins
 
 ### Requirement: Lobby time follows the wall clock
 
-THE honeypot SHALL set the lobby's time of day from the injected clock and the zone on each tick, and SHALL keep the vanilla clock rate at zero.
+THE honeypot SHALL set the lobby's time of day from the injected clock alone on each tick, at the current rate of 0.25 relative to vanilla, and SHALL keep the vanilla clock rate at zero.
 
 #### Scenario: Lobby time from the wall clock
 
-- **GIVEN** two processes with the same zone
+- **GIVEN** two processes that started at different instants
 - **WHEN** both write the lobby time at the same instant
-- **THEN** the written time is equal, and it follows the local time of the zone
+- **THEN** the written time is equal and does not depend on when either process started

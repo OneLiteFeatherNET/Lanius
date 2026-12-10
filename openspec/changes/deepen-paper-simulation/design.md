@@ -52,23 +52,23 @@ Any other first byte goes to Minestom unchanged.
 
 **Decision:** `onPluginMessage` keeps ignoring every channel except `minecraft:brand`. No plugin message is recorded or evaluated beyond the brand record that exists today.
 
-**Reasons:** Paper does not interpret the channels of plugins that a visitor sends either; a scanner that sends `WECUI` gets no special answer.
+**Reasons:** Paper does not interpret the channels of plugins that a visitor sends either; a scanner that sends on `worldedit:cui` gets no special answer.
 
 **Consequence:** the channels a client sends are not recorded, as today. This is stated, not changed.
 
 ### 3. Channel registration: one channel with public evidence
 
-**Decision:** after login (in `Simulation.onSpawn`, after the brand), the server sends `minecraft:register` with the null-separated channel list `WECUI`.
+**Decision:** after login (in `Simulation.onSpawn`, after the brand), the server sends `minecraft:register` with the null-separated channel list `worldedit:cui`.
 
 | Channel | Plugin | Source | Status |
 |---|---|---|---|
-| `WECUI` | WorldEdit (simulated as 7.3.9) | minecraft.wiki, "Java Edition protocol/Plugin channels/WorldEditCUI", which names the channel; the WorldEdit Bukkit plugin API exposes a CUI channel constant | registered |
+| `worldedit:cui` | WorldEdit (simulated as 7.3.9) | WorldEdit source, `WorldEditPlugin.CUI_PLUGIN_CHANNEL = "worldedit:cui"` (worldedit-bukkit); the bare `WECUI` name is the pre-1.13 form | registered |
 | `luckperms:update` | LuckPerms | only a Redis messenger constant in the LuckPerms source; no evidence for the plugin messaging service | not registered |
 | all other simulated plugins | — | not checked in this proposal | not registered |
 
 **Reasons:** the requirement allows only channels with public evidence from the simulated plugins. Only WorldEdit and LuckPerms were checked; the other 23 simulated plugins register nothing in this design, and their evidence is a follow-up, not a guess.
 
-**Open point:** whether Paper 1.21 publishes `WECUI` bare or namespaced in `minecraft:register`. Verified during apply with a capture against a real Paper server (manual); the list changes only if the capture disagrees.
+**Identifier form:** modern WorldEdit registers the namespaced `worldedit:cui`; the bare `WECUI` is the pre-1.13 name and would itself be a fingerprint. A capture against a real Paper server during apply confirms the form (manual); the list changes only if the capture disagrees.
 
 ### 4. Daily restart schedule
 

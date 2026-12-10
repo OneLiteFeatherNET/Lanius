@@ -28,7 +28,7 @@ Test class: `LegacyRecognitionTest` (pure, byte arrays) and `LegacyResponderTest
 
 Test class: `ChannelRegistrationTest` (Minestom test `Env`, `env.tick()`).
 
-- [ ] 2.1 Red: after the visitor is spawned, a `minecraft:register` message follows the brand message and its payload is the null-separated list `WECUI` only.
+- [ ] 2.1 Red: after the visitor is spawned, a `minecraft:register` message follows the brand message and its payload is the null-separated list `worldedit:cui` only.
 - [ ] 2.2 Red: a plugin message on `worldedit:cui` or on any other channel produces no `client_brand`, no `payload` and no reply.
 - [ ] 2.3 Red: a plugin message on `minecraft:brand` still produces exactly one `client_brand` record.
 - [ ] 2.4 Green: `Simulation.onSpawn` sends the register message after the brand; `onPluginMessage` keeps the brand filter.
@@ -77,7 +77,7 @@ Test class: `DeepenTelemetryTest` (in-memory metric and log exporters, one per t
 
 - [ ] 7.1 Run the targeted tests of groups 1 to 5 with `heavy ./gradlew test --max-workers=2`, then `heavy ./gradlew check --max-workers=2`. Verification: both are green.
 - [ ] 7.2 (manual) Ping the instance with a 1.6 client, a 1.4 client and a beta ping tool, and check the answers match the modern status at the same second. Record the output in the code pull request.
-- [ ] 7.3 (manual) Capture `minecraft:register` from a real Paper server with WorldEdit installed and compare the identifier form with `WECUI` (design.md, decision 3). Record the result in the code pull request.
+- [ ] 7.3 (manual) Capture `minecraft:register` from a real Paper server with WorldEdit installed and compare the identifier form with `worldedit:cui` (design.md, decision 3). Record the result in the code pull request.
 - [ ] 7.4 (manual) Confirm in Kubernetes-FLUX that the probes reach Lanius from internal addresses. Record the result in the code pull request.
 - [ ] 7.5 (manual) Test with a real client that a modern handshake of about 250 characters in the server address is answered normally (decision 1 risk).
 

@@ -62,9 +62,9 @@ This change adds no metric, log event, attribute or label. Existing contract nam
 
 ### 5. Lobby time follows the wall clock
 
-**Decision:** `LobbyWorld` writes the time of day on each tick as `(secondOfDayLocal * 24000 / 86400 + 6000) mod 24000`, where the local zone is `LANIUS_FAKE_ZONE`. The vanilla clock rate is set to zero.
+**Decision:** `LobbyWorld` writes the time of day on each tick as `floor(epochMillis / 50 * 0.25) mod 24000`: the Unix epoch counted in game ticks at today's rate of 0.25, so one lobby day still lasts 80 minutes as now. The vanilla clock rate is set to zero.
 
-**Reasons:** the time must be the same on both pods at the same instant and must not depend on the boot time.
+**Reasons:** the time must be the same on both pods at the same instant and must not depend on the boot time. Mapping one real day onto one game day was rejected: the lobby would stay bright or dark for hours, which no Paper server with a daylight cycle does.
 
 **Consequences:** the client interpolates the time between writes; with one write per tick there is no visible step.
 
@@ -88,7 +88,7 @@ The ping total includes the real players admitted on the answering pod. This is 
 - Changing the number of steps before evaluation does not change the set.
 - The set size equals `PopulationCurve.target(t)` for 2 880 instants across two days.
 - The sample of a ping equals across two `Simulation.status` calls at the same clock instant and differs between two buckets.
-- The lobby time at two instants 0 s and 1 s apart differs by one step of the day clock, and is equal on two pods at the same instant.
+- The lobby time at two instants 0 s and 1 s apart differ by 5 game ticks (rate 0.25), and is equal on two pods at the same instant.
 - Joins and leaves from the diff are the difference of two sets and nothing else (property check over a seeded range of instants).
 
 ## Risks

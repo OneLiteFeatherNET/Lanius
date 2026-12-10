@@ -48,7 +48,7 @@ Test class: `PingSampleTest`.
 
 Test class: `LobbyTimeTest`.
 
-- [ ] 4.1 Red: the time written for an instant equals `(secondOfDayLocal * 24000 / 86400 + 6000) mod 24000` for a set of instants including midnight and DST days.
+- [ ] 4.1 Red: the time written for an instant equals `floor(epochMillis / 50 * 0.25) mod 24000` for a set of instants, including two instants one day apart and an instant across a DST change (the zone does not matter).
 - [ ] 4.2 Red: two lobby instances in the same zone write equal times at the same instant.
 - [ ] 4.3 Green: `LobbyWorld` writes the time from the clock on each tick and sets the vanilla clock rate to zero.
 
