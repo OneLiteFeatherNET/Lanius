@@ -30,6 +30,7 @@ import net.onelitefeather.lanius.sim.chat.ReactionEngine;
 import net.onelitefeather.lanius.sim.lobby.LobbyNpc;
 import net.onelitefeather.lanius.sim.lobby.LobbyWorld;
 import net.onelitefeather.lanius.sim.lobby.NpcWalker;
+import net.onelitefeather.lanius.sim.paper.LegacyPing;
 import net.onelitefeather.lanius.sim.paper.PaperCommands;
 import net.onelitefeather.lanius.sim.paper.QueryServer;
 import net.onelitefeather.lanius.sim.paper.RosterView;
@@ -176,6 +177,17 @@ public final class Simulation {
                 .toList();
         return ServerStatus.build(facts, Component.text(settings.motd()), favicon,
                 population.onlineAt(now).size() + admittedCount, settings.displayMax(), sample);
+    }
+
+    /**
+     * The answer to a legacy server list ping at the clock: the same MOTD, online count and maximum as {@link #status},
+     * in the beta form or the 1.4 to 1.6 form.
+     */
+    public byte[] legacyPing(boolean beta, int admittedCount) {
+        int online = population.onlineAt(clock.instant()).size() + admittedCount;
+        return beta
+                ? LegacyPing.betaResponse(settings.motd(), online, settings.displayMax())
+                : LegacyPing.legacyResponse(facts, settings.motd(), online, settings.displayMax());
     }
 
     /** The number of online fake players at the clock. */

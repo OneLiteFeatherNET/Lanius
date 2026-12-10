@@ -68,9 +68,14 @@ final class Telemetry {
     }
 
     void handshake(String intent, int protocolVersion, String country) {
+        handshake(intent, Integer.toString(protocolVersion), country);
+    }
+
+    /** The protocol label is a version number, or {@code legacy} for a legacy server list ping. */
+    void handshake(String intent, String protocolLabel, String country) {
         handshakes.add(1, Attributes.builder()
                 .put(INTENT, intent)
-                .put(PROTOCOL_VERSION, Integer.toString(protocolVersion))
+                .put(PROTOCOL_VERSION, protocolLabel)
                 .put(COUNTRY, country)
                 .build());
     }

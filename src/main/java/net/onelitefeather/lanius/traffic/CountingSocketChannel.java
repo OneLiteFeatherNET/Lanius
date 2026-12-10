@@ -6,9 +6,14 @@ import java.net.SocketOption;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.nio.channels.spi.SelectorProvider;
+import java.util.Optional;
 import java.util.Set;
 
-/** An accepted socket that adds the bytes of every read and write to its {@link ByteTally}. Nothing is changed. */
+/**
+ * An accepted socket that adds the bytes of every read and write to its {@link ByteTally}. Nothing is changed,
+ * except the first read of a socket with a {@link LegacyHandler}: a legacy server list ping is answered on the
+ * socket, and the read reports end of stream, so the server never decodes the request.
+ */
 final class CountingSocketChannel extends SocketChannel {
 
     private final SelectorProvider owner;
@@ -16,6 +21,9 @@ final class CountingSocketChannel extends SocketChannel {
     private final ByteTally tally;
     private volatile Runnable onClose = () -> {
     };
+    private volatile LegacyHandler legacy;
+    private boolean firstReadPending = true;
+    private boolean answered;
 
     CountingSocketChannel(SelectorProvider owner, SocketChannel delegate, ByteTally tally) {
         super(owner);
@@ -29,11 +37,53 @@ final class CountingSocketChannel extends SocketChannel {
         this.onClose = action;
     }
 
+    /** Set once, by the accepting channel, before the caller sees this channel. A null handler answers nothing. */
+    void legacy(LegacyHandler handler) {
+        this.legacy = handler;
+    }
+
     @Override
     public int read(ByteBuffer dst) throws IOException {
+        if (answered) {
+            return -1;
+        }
+        int start = dst.position();
         int count = delegate.read(dst);
         tally.addInbound(count);
+        if (count > 0 && firstReadPending) {
+            firstReadPending = false;
+            if (answerLegacy(dst, start)) {
+                return -1;
+            }
+        }
         return count;
+    }
+
+    /**
+     * Answers the first read when it is a legacy request. The bytes of the request are not passed on; the answer is
+     * written through this channel, so its bytes are counted as outbound. Returns true when the request was answered.
+     */
+    private boolean answerLegacy(ByteBuffer dst, int start) throws IOException {
+        LegacyHandler handler = legacy;
+        if (handler == null) {
+            return false;
+        }
+        int length = Math.min(dst.position() - start, 3);
+        byte[] head = new byte[length];
+        for (int i = 0; i < length; i++) {
+            head[i] = dst.get(start + i);
+        }
+        Optional<LegacyRecognition.Kind> kind = LegacyRecognition.recognize(head);
+        if (kind.isEmpty()) {
+            return false;
+        }
+        byte[] answer = handler.answer(kind.get(), this, delegate.getRemoteAddress());
+        answered = true;
+        ByteBuffer out = ByteBuffer.wrap(answer);
+        while (out.hasRemaining()) {
+            write(out);
+        }
+        return true;
     }
 
     @Override

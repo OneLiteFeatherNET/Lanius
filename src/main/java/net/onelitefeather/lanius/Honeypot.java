@@ -30,7 +30,10 @@ import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
 import net.onelitefeather.lanius.sim.Interaction;
 import net.onelitefeather.lanius.sim.Simulation;
+import net.onelitefeather.lanius.sim.paper.LegacyPing;
 import net.onelitefeather.lanius.sim.paper.QueryServer;
+import net.onelitefeather.lanius.sim.paper.ServerFacts;
+import net.onelitefeather.lanius.traffic.LegacyRecognition;
 import net.onelitefeather.lanius.wire.ClientUuidKind;
 import net.onelitefeather.lanius.wire.LoginStartOverride;
 import net.onelitefeather.lanius.wire.LoginStartParser;
@@ -41,6 +44,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.nio.channels.SocketChannel;
 import java.time.Clock;
 import java.util.Locale;
 import java.util.UUID;
@@ -62,6 +66,7 @@ final class Honeypot {
     private static final int TEXT_LIMIT = 256;
     private static final int BYTE_EXPORT_TICKS = 200;
     private static final int BRAND_LIMIT = 64;
+    private static final String LEGACY_INTENT = "legacy";
 
     private final ServerProcess process;
     private final LaniusConfig config;
@@ -89,7 +94,8 @@ final class Honeypot {
         this.clock = clock;
         this.log = log;
         this.publicSource = publicSource;
-        this.sessions = new Sessions(clock, ids, log, telemetry, config.idleTimeout(), config.maxPlayers(), publicSource);
+        this.sessions = new Sessions(clock, ids, log, telemetry, config.idleTimeout(), config.maxPlayers(), publicSource,
+                this::answerLegacy);
     }
 
     void start() {
@@ -368,11 +374,39 @@ final class Honeypot {
     }
 
     private Geo geoOf(PlayerConnection connection) {
-        InetSocketAddress address = remote(connection);
-        if (address == null || address.getAddress() == null) {
+        return geoOf(remote(connection));
+    }
+
+    private Geo geoOf(@Nullable SocketAddress socket) {
+        if (!(socket instanceof InetSocketAddress address) || address.getAddress() == null) {
             return Geo.NONE;
         }
         return geo.lookup(address.getAddress());
+    }
+
+    /**
+     * Answers a legacy server list ping that is the first read of an accepted socket. The request is recorded as a
+     * handshake with intent {@code legacy}; the answer carries the status values of the same instant.
+     */
+    byte[] answerLegacy(LegacyRecognition.Kind kind, SocketChannel channel, SocketAddress remote) {
+        Session session = sessions.forChannel(channel, remote);
+        sessions.touch(session);
+        Geo located = geoOf(remote);
+        if (!session.silent()) {
+            telemetry.handshake(LEGACY_INTENT, LEGACY_INTENT, located.countryOrUnknown());
+            session.record("handshake", geoAttributes(located, Attributes.builder()
+                    .put(Fields.CLIENT_ADDRESS, Sessions.addressOf(remote))
+                    .put(Fields.INTENT, LEGACY_INTENT)
+                    .put(Fields.PING_KIND, kind.contractName())
+                    .build()));
+        }
+        int admitted = sessions.admittedCount();
+        if (simulation != null) {
+            return simulation.legacyPing(kind == LegacyRecognition.Kind.BETA, admitted);
+        }
+        return kind == LegacyRecognition.Kind.BETA
+                ? LegacyPing.betaResponse(config.motd(), admitted, config.maxPlayers())
+                : LegacyPing.legacyResponse(ServerFacts.defaults(), config.motd(), admitted, config.maxPlayers());
     }
 
     private static @Nullable InetSocketAddress remote(PlayerConnection connection) {

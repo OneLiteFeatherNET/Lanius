@@ -5,6 +5,7 @@ import net.minestom.server.network.player.PlayerConnection;
 import net.minestom.server.network.player.PlayerSocketConnection;
 import net.onelitefeather.lanius.traffic.AcceptObserver;
 import net.onelitefeather.lanius.traffic.ByteTally;
+import net.onelitefeather.lanius.traffic.LegacyHandler;
 import net.onelitefeather.lanius.traffic.SelfCheck;
 
 import java.io.IOException;
@@ -37,17 +38,25 @@ final class Sessions implements AcceptObserver {
     private final Duration idleTimeout;
     private final int playerCap;
     private final Predicate<SocketAddress> publicSource;
+    private final LegacyHandler legacy;
     private final Map<Object, Session> byKey = new ConcurrentHashMap<>();
     private final Object admissionLock = new Object();
     private int admittedCount;
 
     Sessions(Clock clock, Supplier<UUID> ids, EventLog log, Telemetry telemetry, Duration idleTimeout, int playerCap) {
-        this(clock, ids, log, telemetry, idleTimeout, playerCap, SourceAddress::isPublic);
+        this(clock, ids, log, telemetry, idleTimeout, playerCap, SourceAddress::isPublic, null);
     }
 
     /** @param publicSource decides which source addresses are recorded; the server uses {@link SourceAddress#isPublic} */
     Sessions(Clock clock, Supplier<UUID> ids, EventLog log, Telemetry telemetry, Duration idleTimeout, int playerCap,
              Predicate<SocketAddress> publicSource) {
+        this(clock, ids, log, telemetry, idleTimeout, playerCap, publicSource, null);
+    }
+
+    /** @param legacy answers the legacy server list pings of the accepted sockets; null answers none */
+    Sessions(Clock clock, Supplier<UUID> ids, EventLog log, Telemetry telemetry, Duration idleTimeout, int playerCap,
+             Predicate<SocketAddress> publicSource, LegacyHandler legacy) {
+        this.legacy = legacy;
         this.clock = clock;
         this.ids = ids;
         this.log = log;
@@ -63,6 +72,16 @@ final class Sessions implements AcceptObserver {
         Session session = create(channel, remote, tally);
         byKey.put(channel, session);
         return () -> close(session);
+    }
+
+    @Override
+    public LegacyHandler legacy() {
+        return legacy;
+    }
+
+    /** The session of a socket that is read before any connection exists, such as a legacy ping. */
+    Session forChannel(SocketChannel channel, SocketAddress remote) {
+        return byKey.computeIfAbsent(channel, k -> create(k, remote, new ByteTally()));
     }
 
     /**
