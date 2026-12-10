@@ -67,6 +67,13 @@ interaction writes no log record.
 Across replicas, the population is aggregated with `max`, never `sum`, because a visitor reaches one pod. The
 interaction counter is aggregated with `increase` per pod and then summed, because each event happens on one pod.
 
+Replicas with the same `LANIUS_FAKE_SEED`, `LANIUS_FAKE_MIN`, `LANIUS_FAKE_MAX` and `LANIUS_FAKE_ZONE` agree on the
+simulated players. Which fake players are online, the player sample of a server list ping and the lobby time are
+computed from the seed and the clock, so replicas need no shared state and show the same values at the same second.
+Replicas started at different times agree without a warm-up. The ping total still adds the real visitors admitted by
+the replica that answers, so a visitor on one replica changes only that replica's total. Keep the four values equal on
+all replicas; a difference shows up as a different population.
+
 ```
 max(lanius_simulated_players{job="lanius"})                                       # fake players online now
 max_over_time(max(lanius_simulated_players{job="lanius"})[1d:5m])                 # the population over a day
