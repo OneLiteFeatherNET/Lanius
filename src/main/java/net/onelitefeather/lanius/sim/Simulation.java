@@ -44,9 +44,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -85,7 +85,9 @@ public final class Simulation {
     static final int STEP_TICKS = 20;
     static final int LIVING_TICKS = 100;
     static final int LOBBY_NPCS = 25;
+    /** The smallest regular pool; the pool grows with the seats, six names per seat (see {@link #poolSize}). */
     static final int POOL_SIZE = 180;
+    static final int NAMES_PER_SEAT = 6;
     static final int SAMPLE_SIZE = 12;
     static final long SELECTOR_DELAY_MILLIS = 1_000L;
     static final String SELECTOR_TITLE = "Server-Auswahl";
@@ -107,7 +109,6 @@ public final class Simulation {
     private final ChatScheduler chat;
     private final ReactionEngine reactions;
     private final Random random;
-    private final Random pingRandom;
     private final LobbyWorld lobby;
     private final ServerFacts facts;
     private final byte[] favicon;
@@ -125,11 +126,9 @@ public final class Simulation {
         this.admitted = admitted;
         this.interactions = interactions;
         long seed = settings.seed();
-        this.pool = new FakeIdentityPool(seed, POOL_SIZE);
+        this.pool = new FakeIdentityPool(seed, poolSize(settings.fakeMax()));
         this.random = new Random(seed);
-        this.pingRandom = new Random(seed ^ 0x5A4DL);
-        this.population = new Population(pool, clock, settings.zone(), seed, settings.fakeMin(), settings.fakeMax(),
-                new Random(seed ^ 0x9E37L));
+        this.population = new Population(pool, clock, settings.zone(), seed, settings.fakeMin(), settings.fakeMax());
         this.chat = new ChatScheduler(new Random(seed ^ 0xC4A7L));
         this.reactions = new ReactionEngine(new Random(seed ^ 0x2EACL), ChatLines.builtIn());
         this.lobby = LobbyWorld.create(process.instance(), seed, settings.serverName());
@@ -151,6 +150,11 @@ public final class Simulation {
         return simulation;
     }
 
+    /** The size of the identity pool for {@code fakeMax} seats: at least {@link #POOL_SIZE}, six names per seat. */
+    static int poolSize(int fakeMax) {
+        return Math.max(POOL_SIZE, NAMES_PER_SEAT * fakeMax);
+    }
+
     /** Whether a command is one of the AuthMe forms, which the honeypot answers itself and never stores in full. */
     public static boolean isAuthCommand(String name) {
         return SimulatedPlugin.all().stream()
@@ -166,17 +170,17 @@ public final class Simulation {
 
     /** The status for a server list ping: fake players plus admitted real players, a sample of fake names. */
     public Status status(int admittedCount) {
-        List<RosterView.RosterEntry> fakes = fakeEntries;
-        List<String> names = fakes.stream().map(RosterView.RosterEntry::name).collect(Collectors.toCollection(ArrayList::new));
-        Collections.shuffle(names, pingRandom);
-        List<String> sample = names.subList(0, Math.min(SAMPLE_SIZE, names.size()));
+        Instant now = clock.instant();
+        List<String> sample = population.pingSample(now, SAMPLE_SIZE).stream()
+                .map(FakeIdentity::name)
+                .toList();
         return ServerStatus.build(facts, Component.text(settings.motd()), favicon,
-                fakes.size() + admittedCount, settings.displayMax(), List.copyOf(sample));
+                population.onlineAt(now).size() + admittedCount, settings.displayMax(), sample);
     }
 
-    /** The number of online fake players. */
+    /** The number of online fake players at the clock. */
     public int fakeCount() {
-        return fakeEntries.size();
+        return population.onlineAt(clock.instant()).size();
     }
 
     /** Starts the GameSpy4 query on {@code port}; {@code listener} decides what is recorded. */
@@ -206,7 +210,7 @@ public final class Simulation {
     }
 
     private void register() {
-        population.prefill();
+        lobby.setTimeFrom(clock.instant());
         refreshSnapshot();
         GlobalEventHandler events = process.eventHandler();
         events.addListener(PlayerSpawnEvent.class, this::onSpawn);
@@ -227,6 +231,7 @@ public final class Simulation {
             npc.step(now, nearestVisitorTo(npc.getPosition()));
         }
         if (tick % STEP_TICKS == 0) {
+            lobby.correctDrift(clock.instant());
             populationStep();
             lobbyNpcSync();
             chatStep(now);

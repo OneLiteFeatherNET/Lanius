@@ -16,6 +16,7 @@ import net.minestom.server.instance.generator.GenerationUnit;
 import net.minestom.server.registry.RegistryKey;
 import net.minestom.server.world.DimensionType;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,8 +29,8 @@ import java.util.random.RandomGenerator;
  * The spawn lobby of the honeypot. It is generated in code from a seed in one shared {@link InstanceContainer}; no
  * world file is involved. Layout: a 64 by 64 plaza of stone bricks, grass and polished andesite paths, a fountain on
  * the spawn axis, four portal houses (Survival, Bedwars, SkyBlock, Creative) with doors facing the plaza, lanterns,
- * trees and benches, signs with the server name, rules and the Discord command, barrier walls at the edge, and a slow
- * day cycle.
+ * trees and benches, signs with the server name, rules and the Discord command, barrier walls at the edge, and a day
+ * cycle that follows the wall clock.
  *
  * <p>The layout is a map from cells to blocks. The generator paints it into every chunk the lobby needs, so a chunk
  * that is unloaded and loaded again gets the same blocks.
@@ -60,9 +61,13 @@ public final class LobbyWorld {
     private static final int BARRIER_MIN = -33;
     private static final int BARRIER_MAX = 32;
     private static final int BARRIER_TOP = 75;
-    private static final int DAY_TIME = 6_000;
-    /** Day cycle speed relative to the server tick rate; a day lasts about 80 minutes. */
+    /** Wall-clock milliseconds per lobby time unit: a vanilla tick is 50 ms, at a quarter of the rate it is 200 ms. */
+    private static final long MILLIS_PER_GAME_TIME_UNIT = 200L;
+    private static final long DAY_LENGTH_TICKS = 24_000L;
+    /** The vanilla day cycle, so the client interpolates the time; a lobby day lasts about 80 minutes. */
     private static final float DAY_CYCLE_RATE = 0.25f;
+    /** Largest difference, in lobby time units, tolerated before the time is set again from the wall clock. */
+    static final long MAX_DRIFT_UNITS = 20;
     private static final int RAIN_START_ONE_IN = 600;
     private static final int RAIN_STOP_ONE_IN = 300;
     private static final int CHUNK_MIN = -3;
@@ -93,7 +98,6 @@ public final class LobbyWorld {
                 container.loadChunk(cx, cz).join();
             }
         }
-        container.setTime(DAY_TIME);
         Clock clock = container.defaultClock();
         if (clock != null) {
             clock.rate(DAY_CYCLE_RATE);
@@ -107,6 +111,37 @@ public final class LobbyWorld {
 
     public Pos spawn() {
         return SPAWN;
+    }
+
+    /** Sets the lobby time of day from the wall clock. Call it once, at boot. */
+    public void setTimeFrom(Instant now) {
+        instance.setTime(timeOfDay(now));
+    }
+
+    /**
+     * Sets the lobby time again only if it has drifted more than {@link #MAX_DRIFT_UNITS} from the wall clock. The
+     * vanilla clock keeps the time between calls, so a call sends no time packet in the normal case. Call it once a
+     * second.
+     */
+    public void correctDrift(Instant now) {
+        long expected = timeOfDay(now);
+        if (drift(instance.getTime(), expected) > MAX_DRIFT_UNITS) {
+            instance.setTime(expected);
+        }
+    }
+
+    /** The distance between two lobby times of day, the short way round the day. */
+    static long drift(long actual, long expected) {
+        long half = DAY_LENGTH_TICKS / 2;
+        return Math.abs(Math.floorMod(actual - expected + half, DAY_LENGTH_TICKS) - half);
+    }
+
+    /**
+     * The lobby time of day for an instant: the Unix epoch in game ticks at a quarter of the vanilla rate, modulo one
+     * day. A pod at any start time writes the same value at the same instant.
+     */
+    static long timeOfDay(Instant now) {
+        return Math.floorMod(Math.floorDiv(now.toEpochMilli(), MILLIS_PER_GAME_TIME_UNIT), DAY_LENGTH_TICKS);
     }
 
     /** Walkable points on the paths and next to the buildings and benches. */

@@ -50,6 +50,19 @@ class PopulationCurveTest {
     }
 
     @Test
+    void targetIsContinuousAcrossEverySlotBoundaryOfAWeek() {
+        LocalDateTime monday = LocalDateTime.of(2026, 12, 7, 0, 0);
+
+        for (int slot = 1; slot < SLOTS_PER_WEEK; slot++) {
+            Instant boundary = berlin(monday.plusMinutes(15L * slot));
+            int before = PopulationCurve.target(boundary.minusSeconds(1), BERLIN, SEED, MIN, MAX);
+            int after = PopulationCurve.target(boundary.plusSeconds(1), BERLIN, SEED, MIN, MAX);
+            assertTrue(Math.abs(after - before) <= 1,
+                    "slot boundary " + slot + " jumps from " + before + " to " + after);
+        }
+    }
+
+    @Test
     void targetIsClampedToNarrowBounds() {
         LocalDateTime monday = LocalDateTime.of(2026, 12, 7, 0, 0);
 

@@ -9,7 +9,8 @@ import java.time.ZonedDateTime;
  * The target population as a pure function of an instant, a zone and a seed. The day shape is a
  * cosine sum over the local hour with its trough near 05:30 and its peak near 20:30. Weekends from
  * Friday 18:00 add up to 15 percent. Seeded noise is keyed by the 15-minute slot of the day, so
- * the same slot gets the same noise on every day.
+ * the same slot gets the same noise on every day; between two slots the noise is interpolated
+ * linearly, so the target does not jump at a slot boundary.
  */
 public final class PopulationCurve {
 
@@ -22,6 +23,8 @@ public final class PopulationCurve {
     private static final double RAW_HIGH = 1.2917;
     private static final double WEEKEND_UPLIFT = 0.15;
     private static final double NOISE_AMPLITUDE = 3.0;
+    private static final int SLOTS_PER_DAY = 24 * 4;
+    private static final double SECONDS_PER_SLOT = 15 * 60.0;
 
     private PopulationCurve() {
     }
@@ -32,14 +35,24 @@ public final class PopulationCurve {
         }
         ZonedDateTime local = now.atZone(zone);
         double hour = local.getHour() + local.getMinute() / 60.0 + local.getSecond() / 3600.0;
-        int slotOfDay = local.getHour() * 4 + local.getMinute() / 15;
 
         double base = min + (max - min) * dayShape(hour);
         double weekend = 1 + WEEKEND_UPLIFT * weekendRamp(local);
-        double noise = NOISE_AMPLITUDE * (2 * SeededHash.unit(SeededHash.mix(seed, slotOfDay)) - 1);
+        double noise = NOISE_AMPLITUDE * slotNoise(seed, local);
 
         long value = Math.round(base * weekend + noise);
         return (int) Math.clamp(value, min, max);
+    }
+
+    /** Seeded noise in [-1, 1], linearly interpolated between the two 15-minute slots around {@code local}. */
+    private static double slotNoise(long seed, ZonedDateTime local) {
+        double secondsOfDay = local.toLocalTime().toSecondOfDay() + local.getNano() / 1_000_000_000.0;
+        double position = secondsOfDay / SECONDS_PER_SLOT;
+        int slot = (int) Math.floor(position);
+        double fraction = position - slot;
+        double from = 2 * SeededHash.unit(SeededHash.mix(seed, slot)) - 1;
+        double to = 2 * SeededHash.unit(SeededHash.mix(seed, (slot + 1) % SLOTS_PER_DAY)) - 1;
+        return from + (to - from) * fraction;
     }
 
     /** The day shape in [0, 1]: 0 at the trough, 1 at the peak. */

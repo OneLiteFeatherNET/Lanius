@@ -145,12 +145,11 @@ class LobbyWorldTest {
     }
 
     @Test
-    void dayCycleRunsSlowerThanRealTime(Env env) {
+    void vanillaDayCycleRunsAtAQuarterRate(Env env) {
         Instance instance = LobbyWorld.create(env.process().instance(), SEED, "Lanius").instance();
 
         assertNotNull(instance.defaultClock(), "the instance has a default clock");
-        assertTrue(instance.defaultClock().rate() > 0 && instance.defaultClock().rate() < 1,
-                "the day cycle is slower than the server tick rate");
+        assertEquals(0.25f, instance.defaultClock().rate(), "the client interpolates the lobby time at a quarter rate");
     }
 
     @Test
