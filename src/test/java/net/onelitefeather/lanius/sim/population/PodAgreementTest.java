@@ -22,15 +22,12 @@ class PodAgreementTest {
     private static final long SEED = 42L;
     private static final int MIN = 20;
     private static final int MAX = 100;
-    private static final int POOL_SIZE = 180;
+    private static final int POOL_SIZE = 600;
     private static final int SAMPLE_SIZE = 12;
     private static final int STEP_SECONDS = 10;
     private static final long TEN_MINUTES = 600;
-    /**
-     * Measured on the seed 42 day of 2026-12-09 with 10-second steps: 0.448 (41.8 to 44.8 percent over seeds 42, 7 and
-     * 1234; 47.4 percent with 1-second steps). The bound leaves a margin of about 0.05 above that value.
-     */
-    static final double SHORT_SESSION_BOUND = 0.5;
+    /** Share of sessions under ten minutes over one simulated day, per seed (the requirement of the proposal). */
+    static final double SHORT_SESSION_BOUND = 0.15;
 
     @Test
     void podsThatStartedAtDifferentTimesShowTheSameCountAndSampleAtOneSecond() {
@@ -44,8 +41,17 @@ class PodAgreementTest {
     }
 
     @Test
-    void sessionsShorterThanTenMinutesStayBelowTheBoundOverOneSimulatedDay() {
-        OnlineSet set = new OnlineSet(new FakeIdentityPool(SEED, POOL_SIZE), BERLIN, SEED, MIN, MAX);
+    void sessionsShorterThanTenMinutesStayBelowFifteenPercentOverOneSimulatedDay() {
+        for (long seed : new long[] {42L, 7L, 1234L}) {
+            double share = shortSessionShare(seed);
+            assertTrue(share < SHORT_SESSION_BOUND, "seed " + seed + ": share of sessions under ten minutes is "
+                    + share + " (bound " + SHORT_SESSION_BOUND + ")");
+        }
+    }
+
+    /** The share of sessions under ten minutes that start and end inside one simulated day, sampled every 10 s. */
+    private static double shortSessionShare(long seed) {
+        OnlineSet set = new OnlineSet(new FakeIdentityPool(seed, POOL_SIZE), BERLIN, seed, MIN, MAX);
         Instant start = LocalDateTime.of(2026, 12, 9, 0, 0).atZone(BERLIN).toInstant();
         long day = Duration.ofDays(1).getSeconds();
         Map<FakeIdentity, Long> joinedAt = new HashMap<>();
@@ -76,10 +82,8 @@ class PodAgreementTest {
             previous = current;
         }
 
-        double share = (double) shortSessions / sessions;
-        assertTrue(sessions > 0, "the day holds completed sessions");
-        assertTrue(share < SHORT_SESSION_BOUND,
-                "share of sessions under ten minutes is " + share + " (" + shortSessions + " of " + sessions + ")");
+        assertTrue(sessions > 0, "seed " + seed + ": the day holds completed sessions");
+        return (double) shortSessions / sessions;
     }
 
     private static Population pod(LocalDateTime start) {

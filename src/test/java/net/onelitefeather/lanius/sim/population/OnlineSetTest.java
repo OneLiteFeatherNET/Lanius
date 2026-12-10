@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 
@@ -20,8 +21,7 @@ class OnlineSetTest {
     private static final long SEED = 42L;
     private static final int MIN = 20;
     private static final int MAX = 100;
-    private static final int POOL_SIZE = 180;
-    private static final long MINUTE_SECONDS = 60;
+    private static final int POOL_SIZE = 600;
 
     private static OnlineSet set(long seed) {
         return new OnlineSet(new FakeIdentityPool(seed, POOL_SIZE), BERLIN, seed, MIN, MAX);
@@ -74,52 +74,47 @@ class OnlineSetTest {
     }
 
     @Test
-    void rotationWindowChangesOnlyAtItsOwnBoundary() {
+    void holderOfASeatChangesOnlyAtTheBoundaryOfItsBlock() {
         OnlineSet set = set(SEED);
-        FakeIdentity identity = regulars(SEED).get(0);
+        int seat = 3;
+        long length = set.blockSeconds(seat);
+        long phase = set.phaseSeconds(seat);
         Instant start = berlin(LocalDateTime.of(2026, 12, 9, 0, 0));
-        long length = set.windowLengthSeconds(identity);
-        long phase = set.windowPhaseSeconds(identity);
+        FakeIdentity holder = set.holderOf(seat, start);
         List<Instant> changes = new ArrayList<>();
-        long index = set.windowIndex(identity, start);
 
-        for (long second = 1; second <= 6 * 3600; second++) {
+        for (long second = 1; second <= 2 * 24 * 3600; second++) {
             Instant now = start.plusSeconds(second);
-            long current = set.windowIndex(identity, now);
-            if (current != index) {
+            if (!set.holderOf(seat, now).equals(holder)) {
                 changes.add(now);
-                index = current;
+                holder = set.holderOf(seat, now);
             }
         }
 
-        assertTrue(changes.size() >= 2, "six hours hold at least two windows of at most 170 minutes");
+        assertTrue(changes.size() >= 2, "two days hold several blocks of at most 160 minutes");
         for (Instant change : changes) {
             assertEquals(0, Math.floorMod(change.getEpochSecond() + phase, length),
-                    "window of " + identity.name() + " changed off its boundary at " + change);
-        }
-        for (int i = 1; i < changes.size(); i++) {
-            assertEquals(length, Duration.between(changes.get(i - 1), changes.get(i)).getSeconds(),
-                    "consecutive windows of " + identity.name() + " differ in length");
+                    "holder of seat " + seat + " changed off its block boundary at " + change);
         }
     }
 
     @Test
-    void windowLengthsStayBetweenTenAndOneHundredSeventyMinutes() {
+    void blockLengthOfEverySeatIsBetweenFortyAndOneHundredSixtyMinutes() {
         OnlineSet set = set(SEED);
 
-        for (FakeIdentity identity : regulars(SEED)) {
-            long minutes = set.windowLengthSeconds(identity) / MINUTE_SECONDS;
-            assertTrue(minutes >= 10 && minutes <= 170, identity.name() + " has a window of " + minutes + " minutes");
+        for (int seat = 0; seat < set.seats(); seat++) {
+            long minutes = set.blockSeconds(seat) / 60;
+            assertTrue(minutes >= 40 && minutes <= 160, "seat " + seat + " has blocks of " + minutes + " minutes");
         }
     }
 
     @Test
-    void identitiesWithTheSameWindowLengthHaveDifferentPhases() {
+    void seatsWithTheSameBlockLengthHaveDifferentPhases() {
         OnlineSet set = set(SEED);
         Map<Long, List<Long>> phasesByLength = new TreeMap<>();
-        for (FakeIdentity identity : regulars(SEED)) {
-            phasesByLength.computeIfAbsent(set.windowLengthSeconds(identity), key -> new ArrayList<>())
-                    .add(set.windowPhaseSeconds(identity));
+        for (int seat = 0; seat < set.seats(); seat++) {
+            phasesByLength.computeIfAbsent(set.blockSeconds(seat), key -> new ArrayList<>())
+                    .add(set.phaseSeconds(seat));
         }
 
         int groupsWithTwo = 0;
@@ -129,8 +124,24 @@ class OnlineSetTest {
             }
             groupsWithTwo++;
             assertTrue(new HashSet<>(group.getValue()).size() > 1,
-                    "all identities with a window of " + group.getKey() + " seconds start at the same phase");
+                    "all seats with blocks of " + group.getKey() + " seconds start at the same phase");
         }
-        assertTrue(groupsWithTwo > 0, "the pool has identities that share a window length");
+        assertTrue(groupsWithTwo > 0, "the seats include two with the same block length");
+    }
+
+    @Test
+    void nameGroupsOfTheSeatsAreDisjointAndCoverTheRegularPool() {
+        OnlineSet set = set(SEED);
+        Set<FakeIdentity> seen = new HashSet<>();
+        int total = 0;
+
+        for (int seat = 0; seat < set.seats(); seat++) {
+            assertTrue(!set.groupOf(seat).isEmpty(), "seat " + seat + " has no name");
+            total += set.groupOf(seat).size();
+            seen.addAll(set.groupOf(seat));
+        }
+
+        assertEquals(total, seen.size(), "a name belongs to two seats");
+        assertEquals(new HashSet<>(regulars(SEED)), seen, "the groups do not cover the regular pool");
     }
 }

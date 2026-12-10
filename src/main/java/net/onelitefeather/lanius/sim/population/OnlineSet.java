@@ -13,28 +13,30 @@ import java.util.Objects;
  * Which fake players are online at an instant, as a pure function of the seed, the zone, the bounds and the instant.
  * No state is kept, so two pods with the same configuration agree at the same second, whatever their start time.
  *
- * <p>Each regular identity has a rotation window of 10 to 170 minutes, staggered from the windows of the others by a
- * seeded phase. In window k its priority is a hash of (seed, identity, k). The online regulars are the highest
- * priorities at the instant, and their number is the rest of {@link PopulationCurve#target}. Staff come first: one MOD
- * or ADMIN from 10:00 local time, chosen by the hash of the day, and the OWNER on some evenings from 19:00 to 23:00.
- * Staff take their places in the target count.
+ * <p>There is one seat per possible regular player, {@code max} seats in all. The regular pool is split into disjoint
+ * groups, one per seat, by a hash of (seed, identity). Seat j is filled while j is below the regular part of the curve
+ * target. Each seat has its own block length of 40 to 160 minutes and its own phase. In block k the seat is held by one
+ * name of its group, chosen by a hash of (seed, seat, k), so the same name can hold several blocks in a row. The online
+ * regulars are the holders of the filled seats. Staff take a fixed prefix of the count: one MOD or ADMIN from 10:00
+ * local time, chosen by the hash of the day, and the OWNER on some evenings from 19:00 to 23:00.
  */
 public final class OnlineSet {
 
-    static final int MIN_WINDOW_MINUTES = 10;
-    static final int MAX_WINDOW_MINUTES = 170;
+    static final int MIN_BLOCK_MINUTES = 40;
+    static final int MAX_BLOCK_MINUTES = 160;
     private static final int STAFF_FROM_HOUR = 10;
     private static final int OWNER_FROM_HOUR = 19;
     private static final int OWNER_UNTIL_HOUR = 23;
     private static final double OWNER_EVENING_SHARE = 0.4;
     private static final long OWNER_SALT = 0x4F574E4552L;
     private static final long MOD_SALT = 0x4D4F44L;
-    private static final long LENGTH_SALT = 1L;
-    private static final long PHASE_SALT = 2L;
-    private static final long PRIORITY_SALT = 3L;
-    private static final long SAMPLE_SALT = 4L;
-    private static final long DRIFT_SALT = 5L;
-    private static final long AFK_SALT = 6L;
+    private static final long GROUP_SALT = 1L;
+    private static final long LENGTH_SALT = 2L;
+    private static final long PHASE_SALT = 3L;
+    private static final long HOLDER_SALT = 4L;
+    private static final long SAMPLE_SALT = 5L;
+    private static final long DRIFT_SALT = 6L;
+    private static final long AFK_SALT = 7L;
     private static final long SAMPLE_BUCKET_SECONDS = 5L;
     private static final long DRIFT_BUCKET_SECONDS = 10L;
     private static final long AFK_BUCKET_SECONDS = 300L;
@@ -44,14 +46,8 @@ public final class OnlineSet {
     private static final int BASE_LATENCY_SPREAD = 150;
     private static final int MAX_DRIFT = 10;
 
-    private static final Comparator<Ranked> BY_PRIORITY = Comparator
-            .comparingDouble(Ranked::priority).reversed()
-            .thenComparing(ranked -> ranked.identity().name());
-
-    private record Ranked(FakeIdentity identity, double priority) {
-    }
-
-    private final List<FakeIdentity> regulars;
+    /** The name groups, one per seat; disjoint, and each non-empty. */
+    private final List<List<FakeIdentity>> groups;
     private final FakeIdentity owner;
     private final FakeIdentity[] modsAndAdmins;
     private final ZoneId zone;
@@ -68,11 +64,24 @@ public final class OnlineSet {
         this.seed = seed;
         this.min = min;
         this.max = max;
-        this.regulars = pool.all().stream()
+        List<FakeIdentity> regulars = pool.all().stream()
                 .filter(identity -> identity.rank() != Rank.OWNER
                         && identity.rank() != Rank.ADMIN
                         && identity.rank() != Rank.MOD)
+                .sorted(Comparator.comparingLong(identity ->
+                        SeededHash.mix(seedOf(GROUP_SALT), identityKey(identity))))
                 .toList();
+        if (regulars.size() < max) {
+            throw new IllegalArgumentException("the " + regulars.size() + " regular names cannot fill " + max + " seats");
+        }
+        List<List<FakeIdentity>> split = new ArrayList<>(max);
+        for (int seat = 0; seat < max; seat++) {
+            split.add(new ArrayList<>());
+        }
+        for (int i = 0; i < regulars.size(); i++) {
+            split.get(i % max).add(regulars.get(i));
+        }
+        this.groups = split.stream().map(List::copyOf).toList();
         this.owner = pool.staff().stream()
                 .filter(identity -> identity.rank() == Rank.OWNER)
                 .findFirst()
@@ -82,7 +91,7 @@ public final class OnlineSet {
                 .toArray(FakeIdentity[]::new);
     }
 
-    /** The online fake players at {@code now}, staff first, then regulars by priority. Its size is the curve target. */
+    /** The online fake players at {@code now}, staff first, then the holders of the filled seats. */
     public List<FakeIdentity> at(Instant now) {
         int target = PopulationCurve.target(now, zone, seed, min, max);
         List<FakeIdentity> members = new ArrayList<>(target);
@@ -91,11 +100,10 @@ public final class OnlineSet {
                 members.add(staff);
             }
         }
-        for (Ranked ranked : rank(now.getEpochSecond())) {
-            if (members.size() >= target) {
-                break;
-            }
-            members.add(ranked.identity());
+        int regularTarget = target - members.size();
+        long epochSecond = now.getEpochSecond();
+        for (int seat = 0; seat < regularTarget; seat++) {
+            members.add(holder(seat, epochSecond));
         }
         return List.copyOf(members);
     }
@@ -132,37 +140,43 @@ public final class OnlineSet {
         return SeededHash.unit(SeededHash.mix(SeededHash.mix(identityKey(identity), AFK_SALT), bucket)) < AFK_SHARE;
     }
 
-    /** Length of the rotation window of an identity, in seconds. */
-    long windowLengthSeconds(FakeIdentity identity) {
-        return lengthSeconds(identityKey(identity));
+    /** The number of seats, one per possible regular player. */
+    int seats() {
+        return max;
     }
 
-    /** Offset of the rotation windows of an identity, in seconds from the epoch. */
-    long windowPhaseSeconds(FakeIdentity identity) {
-        return phaseSeconds(identityKey(identity), lengthSeconds(identityKey(identity)));
+    /** The names that may hold a seat, in the order of the group. */
+    List<FakeIdentity> groupOf(int seat) {
+        return groups.get(seat);
     }
 
-    /** The rotation window an identity is in at {@code epochSecond}. It changes only at the window boundary. */
-    long windowIndex(FakeIdentity identity, Instant now) {
-        long key = identityKey(identity);
-        long length = lengthSeconds(key);
-        return Math.floorDiv(now.getEpochSecond() + phaseSeconds(key, length), length);
+    /** Length of the block of a seat, in seconds. */
+    long blockSeconds(int seat) {
+        long span = MAX_BLOCK_MINUTES - MIN_BLOCK_MINUTES + 1;
+        long minutes = MIN_BLOCK_MINUTES + (long) (SeededHash.unit(seatHash(LENGTH_SALT, seat)) * span);
+        return minutes * 60;
     }
 
-    private List<Ranked> rank(long epochSecond) {
-        List<Ranked> ranked = new ArrayList<>(regulars.size());
-        for (FakeIdentity identity : regulars) {
-            ranked.add(new Ranked(identity, priority(identity, epochSecond)));
-        }
-        ranked.sort(BY_PRIORITY);
-        return ranked;
+    /** Offset of the blocks of a seat, in seconds from the epoch. */
+    long phaseSeconds(int seat) {
+        return (long) (SeededHash.unit(seatHash(PHASE_SALT, seat)) * blockSeconds(seat));
     }
 
-    private double priority(FakeIdentity identity, long epochSecond) {
-        long key = identityKey(identity);
-        long length = lengthSeconds(key);
-        long index = Math.floorDiv(epochSecond + phaseSeconds(key, length), length);
-        return SeededHash.unit(SeededHash.mix(SeededHash.mix(key, PRIORITY_SALT), index));
+    /** The block a seat is in at {@code now}. It changes only at the boundary of the seat's block. */
+    long blockIndex(int seat, Instant now) {
+        return Math.floorDiv(now.getEpochSecond() + phaseSeconds(seat), blockSeconds(seat));
+    }
+
+    /** The name that holds a seat at {@code now}. */
+    FakeIdentity holderOf(int seat, Instant now) {
+        return holder(seat, now.getEpochSecond());
+    }
+
+    private FakeIdentity holder(int seat, long epochSecond) {
+        List<FakeIdentity> group = groups.get(seat);
+        long block = Math.floorDiv(epochSecond + phaseSeconds(seat), blockSeconds(seat));
+        long pick = SeededHash.mix(seatHash(HOLDER_SALT, seat), block);
+        return group.get((int) Math.floorMod(pick, group.size()));
     }
 
     private List<FakeIdentity> staffAt(Instant now) {
@@ -183,14 +197,12 @@ public final class OnlineSet {
         return SeededHash.unit(SeededHash.mix(seed ^ OWNER_SALT, date.toEpochDay())) < OWNER_EVENING_SHARE;
     }
 
-    private long lengthSeconds(long key) {
-        long span = MAX_WINDOW_MINUTES - MIN_WINDOW_MINUTES + 1;
-        long minutes = MIN_WINDOW_MINUTES + (long) (SeededHash.unit(SeededHash.mix(key, LENGTH_SALT)) * span);
-        return minutes * 60;
+    private long seedOf(long salt) {
+        return SeededHash.mix(seed, salt);
     }
 
-    private static long phaseSeconds(long key, long lengthSeconds) {
-        return (long) (SeededHash.unit(SeededHash.mix(key, PHASE_SALT)) * lengthSeconds);
+    private long seatHash(long salt, int seat) {
+        return SeededHash.mix(seedOf(salt), seat);
     }
 
     /** A 64-bit key of an identity under this seed. */

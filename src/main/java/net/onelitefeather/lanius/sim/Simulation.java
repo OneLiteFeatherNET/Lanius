@@ -85,7 +85,9 @@ public final class Simulation {
     static final int STEP_TICKS = 20;
     static final int LIVING_TICKS = 100;
     static final int LOBBY_NPCS = 25;
+    /** The smallest regular pool; the pool grows with the seats, six names per seat (see {@link #poolSize}). */
     static final int POOL_SIZE = 180;
+    static final int NAMES_PER_SEAT = 6;
     static final int SAMPLE_SIZE = 12;
     static final long SELECTOR_DELAY_MILLIS = 1_000L;
     static final String SELECTOR_TITLE = "Server-Auswahl";
@@ -124,7 +126,7 @@ public final class Simulation {
         this.admitted = admitted;
         this.interactions = interactions;
         long seed = settings.seed();
-        this.pool = new FakeIdentityPool(seed, POOL_SIZE);
+        this.pool = new FakeIdentityPool(seed, poolSize(settings.fakeMax()));
         this.random = new Random(seed);
         this.population = new Population(pool, clock, settings.zone(), seed, settings.fakeMin(), settings.fakeMax());
         this.chat = new ChatScheduler(new Random(seed ^ 0xC4A7L));
@@ -146,6 +148,11 @@ public final class Simulation {
         Simulation simulation = new Simulation(process, settings, clock, admitted, interactions);
         simulation.register();
         return simulation;
+    }
+
+    /** The size of the identity pool for {@code fakeMax} seats: at least {@link #POOL_SIZE}, six names per seat. */
+    static int poolSize(int fakeMax) {
+        return Math.max(POOL_SIZE, NAMES_PER_SEAT * fakeMax);
     }
 
     /** Whether a command is one of the AuthMe forms, which the honeypot answers itself and never stores in full. */
