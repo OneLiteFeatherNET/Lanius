@@ -22,6 +22,7 @@ Configuration comes from environment variables. Empty values count as unset.
 | `LANIUS_IDLE_TIMEOUT` | `60` | Seconds without input before a connection is disconnected. |
 | `LANIUS_GEO_COUNTRY_DB` | unset (the image sets it) | Path to a DB-IP Lite country `.mmdb` file. Optional. |
 | `LANIUS_GEO_ASN_DB` | unset (the image sets it) | Path to a DB-IP Lite ASN `.mmdb` file. Optional. |
+| `LANIUS_RESTART_AT` | `04:00` | Local `HH:mm` of the daily restart, in the zone of `LANIUS_FAKE_ZONE`. Empty disables the restart; an invalid value stops the start and names the variable. See [Paper behaviours](#paper-behaviours). |
 
 A geo file that is missing or unreadable is reported in the log and Lanius starts without it.
 Telemetry uses the standard OpenTelemetry variables, for example `OTEL_SERVICE_NAME=lanius`,
@@ -33,7 +34,7 @@ Metrics (OpenTelemetry counters, exported over OTLP):
 
 | Name | Attributes |
 |---|---|
-| `lanius.handshakes` | `intent` (status, login, transfer, unknown), `protocol_version`, `country` |
+| `lanius.handshakes` | `intent` (status, login, transfer, unknown, legacy), `protocol_version` (a number, or `legacy` for a legacy ping), `country` |
 | `lanius.logins` | `country` (admitted logins only) |
 | `lanius.client_brands` | `brand` (normalised) |
 | `lanius.commands` | `command` (allowlisted name or `other`) |
@@ -91,6 +92,34 @@ Every accepted TCP connection writes exactly one `disconnect` record, including 
 Connections from internal source addresses (loopback, unspecified, private, CGNAT, link-local and unique-local, including their IPv4-mapped forms) are served normally but write no records, count no bytes and take no player slot.
 It carries `lanius.duration_ms`, `lanius.bytes_in`, `lanius.bytes_out` (long) and `client.address`, the source address
 of the socket. The address equals the one of the connection's `handshake` record.
+
+## Paper behaviours
+
+These behaviours make the honeypot look more like the simulated Paper server to a scanner.
+
+- **Legacy server list pings.** The three old forms of the ping get the same MOTD, online count, maximum and
+  `Paper <version>` as the modern status: `0xFE` alone (beta), `0xFE 0x01` (1.4 to 1.5) and `0xFE 0x01 0xFA` with
+  `MC|PingHost` (1.6). The form is decided from the first read of the connection only, before the server decodes
+  it. A modern handshake starts with its length, so `0xFE 0x01 0x00` is passed on unchanged. Each legacy request is
+  one `handshake` record with intent `legacy` and `lanius.ping_kind` (`beta`, `legacy_1_4` or `legacy_1_6`).
+- **Plugin channels.** After login the server sends `minecraft:register` with the channel `worldedit:cui`, as a
+  Paper server with WorldEdit does. No other channel is announced. Plugin messages from the client are not recorded
+  or answered, except the brand.
+- **Daily restart.** At `LANIUS_RESTART_AT` the server counts down in chat (15, 5 and 1 minute, then 10 to 1 second),
+  disconnects the visitors with `Server closed`, and is down for 45 to 90 seconds. The length is chosen from the seed
+  and the date, so both replicas agree. During the downtime a status ping, a legacy ping or a login from a public
+  source gets no answer and the connection is closed. Each such connection is still recorded, with
+  `lanius.downtime` set to `true` on its `handshake` or `login` record. Afterwards the fake players return over ten
+  minutes. Internal sources, such as the Kubernetes probes, are answered during the downtime as before.
+
+  An external uptime monitor sees the downtime of about a minute each day. Choose `LANIUS_RESTART_AT` empty to
+  disable the restart.
+
+Known limits: a legacy 1.6 ping is answered from its first read, so its `MC|PingHost` data is not read. The form is
+taken from the first read only: a read that holds just `0xFE` is answered as beta, and one that holds `0xFE 0x01` as
+1.4, even when more bytes follow. A modern handshake of about 250 characters begins `0xFE 0x01 0x00` and is passed on
+as long as its first read holds those three bytes. The restart changes only the visible population. A fingerprinter
+can still tell the answers apart by protocol details that are not covered here.
 
 ## Traffic
 
