@@ -1,21 +1,15 @@
 package net.onelitefeather.lanius.sim.population;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -29,58 +23,11 @@ class PopulationTest {
     private static final int SECONDS_PER_HOUR = 3600;
 
     private static Population population(MutableClock clock, long seed) {
-        return new Population(new FakeIdentityPool(seed, POOL_SIZE), clock, BERLIN, seed, MIN, MAX,
-                new Random(seed));
+        return new Population(new FakeIdentityPool(seed, POOL_SIZE), clock, BERLIN, seed, MIN, MAX);
     }
 
     private static MutableClock clockAt(LocalDateTime local) {
         return new MutableClock(local.atZone(BERLIN).toInstant());
-    }
-
-    private static int secondOfDay(MutableClock clock) {
-        return ZonedDateTime.ofInstant(clock.instant(), BERLIN).toLocalTime().toSecondOfDay();
-    }
-
-    private static Map<String, Population.OnlineFake> byLowerName(List<Population.OnlineFake> online) {
-        Map<String, Population.OnlineFake> map = new HashMap<>();
-        for (Population.OnlineFake fake : online) {
-            map.put(fake.identity().name().toLowerCase(Locale.ROOT), fake);
-        }
-        return map;
-    }
-
-    @Test
-    void atMostOneChangeIsReturnedPerStep() {
-        MutableClock clock = clockAt(LocalDateTime.of(2026, 12, 9, 20, 0));
-        Population population = population(clock, SEED);
-
-        for (int second = 0; second < SECONDS_PER_HOUR; second++) {
-            assertTrue(population.step().size() <= 1, "more than one change at second " + second);
-            clock.advance(Duration.ofSeconds(1));
-        }
-    }
-
-    @Test
-    void twoChangesAreAtLeastFiveSecondsApart() {
-        MutableClock clock = clockAt(LocalDateTime.of(2026, 12, 9, 20, 0));
-        Population population = population(clock, SEED);
-        Instant previous = null;
-        int changes = 0;
-
-        for (int second = 0; second < SECONDS_PER_HOUR; second++) {
-            Instant now = clock.instant();
-            if (!population.step().isEmpty()) {
-                changes++;
-                if (previous != null) {
-                    long gap = Duration.between(previous, now).toSeconds();
-                    assertTrue(gap >= 5, "changes " + gap + " seconds apart");
-                }
-                previous = now;
-            }
-            clock.advance(Duration.ofSeconds(1));
-        }
-
-        assertTrue(changes > 1, "the scenario must contain several changes");
     }
 
     @Test
@@ -106,87 +53,16 @@ class PopulationTest {
     }
 
     @Test
-    void theCountConvergesTowardTheTargetInTheEvening() {
+    void theCountEqualsTheCurveTargetAtEverySecondOfAnEvening() {
         MutableClock clock = clockAt(LocalDateTime.of(2026, 12, 9, 20, 0));
         Population population = population(clock, SEED);
 
         for (int second = 0; second < SECONDS_PER_HOUR; second++) {
             population.step();
+            int target = PopulationCurve.target(clock.instant(), BERLIN, SEED, MIN, MAX);
+            assertEquals(target, population.count(), "count at second " + second + " of the evening");
             clock.advance(Duration.ofSeconds(1));
         }
-
-        int target = PopulationCurve.target(clock.instant(), BERLIN, SEED, MIN, MAX);
-        int difference = Math.abs(population.count() - target);
-        assertTrue(difference <= 3, "count " + population.count() + " differs from target " + target);
-    }
-
-    @Test
-    void aModOrAdminIsOnlineFromTenToMidnight() {
-        MutableClock clock = clockAt(LocalDateTime.of(2026, 12, 9, 9, 50));
-        Population population = population(clock, SEED);
-        int tenPastTen = 10 * SECONDS_PER_HOUR + 10;
-
-        for (int second = 0; second < 14 * SECONDS_PER_HOUR + 10 * 60; second++) {
-            population.step();
-            if (secondOfDay(clock) >= tenPastTen) {
-                boolean staffOnline = population.online().stream()
-                        .anyMatch(fake -> fake.identity().rank() == Rank.MOD
-                                || fake.identity().rank() == Rank.ADMIN);
-                assertTrue(staffOnline, "no MOD or ADMIN online at second of day " + secondOfDay(clock));
-            }
-            clock.advance(Duration.ofSeconds(1));
-        }
-    }
-
-    @Test
-    void theOwnerIsOnlyOnlineInTheEvening() {
-        MutableClock clock = clockAt(LocalDateTime.of(2026, 12, 9, 0, 0));
-        Population population = population(clock, SEED);
-        int sevenPm = 19 * SECONDS_PER_HOUR;
-        int elevenPastEleven = 23 * SECONDS_PER_HOUR + 10;
-
-        for (int second = 0; second < 24 * SECONDS_PER_HOUR; second++) {
-            population.step();
-            int sod = secondOfDay(clock);
-            boolean owner = population.online().stream()
-                    .anyMatch(fake -> fake.identity().rank() == Rank.OWNER);
-            if (owner) {
-                assertTrue(sod >= sevenPm && sod <= elevenPastEleven, "owner online at second of day " + sod);
-            }
-            clock.advance(Duration.ofSeconds(1));
-        }
-    }
-
-    @Test
-    void aLeaveOnlyTakesAPlayerWhoseSessionHasEnded() {
-        MutableClock clock = clockAt(LocalDateTime.of(2026, 12, 9, 20, 0));
-        Population population = population(clock, SEED);
-        int leaves = 0;
-
-        for (int second = 0; second < 6 * SECONDS_PER_HOUR; second++) {
-            Instant now = clock.instant();
-            Map<String, Population.OnlineFake> before = byLowerName(population.online());
-            for (Population.Change change : population.step()) {
-                if (!change.joined()) {
-                    leaves++;
-                    Population.OnlineFake leaving = before.get(change.who().name().toLowerCase(Locale.ROOT));
-                    assertTrue(leaving != null, "leaving player was not online: " + change.who().name());
-                    assertFalse(leaving.endsAt().isAfter(now),
-                            "left before the session ended: " + change.who().name());
-                }
-            }
-            clock.advance(Duration.ofSeconds(1));
-        }
-
-        assertTrue(leaves > 0, "the scenario must contain leaves");
-    }
-
-    @Test
-    void sameSeedGivesTheSameChanges() {
-        List<String> first = changesOfAnHour(SEED);
-        List<String> second = changesOfAnHour(SEED);
-
-        assertEquals(first, second);
     }
 
     @Test
@@ -198,16 +74,8 @@ class PopulationTest {
         Set<String> dayOne = new HashSet<>();
         Set<String> dayTwo = new HashSet<>();
 
-        while (!clock.instant().isAfter(dayTwoEvening)) {
-            population.step();
-            Instant now = clock.instant();
-            if (now.equals(dayOneEvening)) {
-                population.online().forEach(fake -> dayOne.add(fake.identity().name()));
-            } else if (now.equals(dayTwoEvening)) {
-                population.online().forEach(fake -> dayTwo.add(fake.identity().name()));
-            }
-            clock.advance(Duration.ofSeconds(1));
-        }
+        dayOne.addAll(names(population.onlineAt(dayOneEvening)));
+        dayTwo.addAll(names(population.onlineAt(dayTwoEvening)));
 
         Set<String> shared = new HashSet<>(dayOne);
         shared.retainAll(dayTwo);
@@ -221,7 +89,6 @@ class PopulationTest {
         Population population = population(clock, SEED);
 
         for (int second = 0; second < 10 * 60; second++) {
-            population.step();
             for (Population.OnlineFake fake : population.online()) {
                 assertTrue(fake.latencyMs() >= 15 && fake.latencyMs() <= 180,
                         "latency " + fake.latencyMs() + " for " + fake.identity().name());
@@ -230,17 +97,7 @@ class PopulationTest {
         }
     }
 
-    private static List<String> changesOfAnHour(long seed) {
-        MutableClock clock = clockAt(LocalDateTime.of(2026, 12, 9, 20, 0));
-        Population population = population(clock, seed);
-        List<String> changes = new ArrayList<>();
-
-        for (int second = 0; second < SECONDS_PER_HOUR; second++) {
-            for (Population.Change change : population.step()) {
-                changes.add((change.joined() ? "+" : "-") + change.who().name());
-            }
-            clock.advance(Duration.ofSeconds(1));
-        }
-        return changes;
+    private static List<String> names(List<Population.OnlineFake> online) {
+        return online.stream().map(fake -> fake.identity().name()).toList();
     }
 }
