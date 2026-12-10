@@ -18,6 +18,7 @@ import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.server.ServerPacket;
+import net.minestom.server.network.packet.server.common.PluginMessagePacket;
 import net.minestom.server.network.packet.server.play.PlayerInfoRemovePacket;
 import net.minestom.server.network.packet.server.play.PlayerInfoUpdatePacket;
 import net.minestom.server.ping.Status;
@@ -44,6 +45,7 @@ import net.onelitefeather.lanius.sim.population.Rank;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -95,6 +97,13 @@ public final class Simulation {
     static final String FULL_TEXT = "Der Server ist gerade voll. Bitte versuche es später erneut.";
     static final String VISITOR_RANK = "Spieler";
     static final String COMMIT_HASH = "3f9c2a1";
+
+    /**
+     * The plugin channels a visitor is told about after login: only those with public evidence in design.md of
+     * deepen-paper-simulation. WorldEdit registers its CUI channel; no other simulated plugin does.
+     */
+    static final List<String> REGISTERED_CHANNELS = List.of("worldedit:cui");
+    private static final String REGISTER_CHANNEL = "minecraft:register";
 
     private static final String FAVICON = "/lanius/favicon.png";
     private static final Map<Integer, String> SELECTOR_SLOTS = Map.of(
@@ -363,6 +372,8 @@ public final class Simulation {
                 PlayerInfoUpdatePacket.Action.UPDATE_LIST_ORDER), population.online().stream()
                 .map(fake -> entry(fake.identity(), fake.latencyMs()))
                 .toList()));
+        player.sendPacket(new PluginMessagePacket(REGISTER_CHANNEL,
+                String.join("\0", REGISTERED_CHANNELS).getBytes(StandardCharsets.UTF_8)));
         player.getInventory().setItemStack(0, ItemStack.of(Material.COMPASS)
                 .withCustomName(Component.text("Server-Auswahl")));
         visitor.sidebar.addViewer(player);
