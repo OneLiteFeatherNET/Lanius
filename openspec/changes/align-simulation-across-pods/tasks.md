@@ -13,15 +13,15 @@
 - Before any Gradle run, check `MemAvailable` in `/proc/meminfo` (at least 4 GB) and run `heavy ./gradlew <task> --max-workers=2`.
 - Every test follows F.I.R.S.T.: injected `java.time.Clock`, no sleeps, no `Random` in the set, one behaviour per test, each test builds its own instances.
 
-## 1. Pure rank and curve (red, green)
+## 1. Pure seats and curve (red, green)
 
 Test class: `OnlineRankTest` in the population package. No server, no clock except an injected one.
 
-- [ ] 1.1 Red: two rank functions with the same seed and zone, evaluated at the same instant, return equal sets regardless of the instant at which each was created.
+- [ ] 1.1 Red: two seat functions with the same seed and zone, evaluated at the same instant, return equal sets regardless of the instant at which each was created.
 - [ ] 1.2 Red: the set size equals `PopulationCurve.target` at 2 880 instants across two days, for the default bounds.
 - [ ] 1.3 Red: `PopulationCurve.target` with interpolated noise is equal at two instants of the same slot boundary from both sides (continuity within 1 step) and stays in [min, max].
-- [ ] 1.4 Red: the rotation window of an identity changes only at its own boundary; two identities with the same window length have different phases for the same seed.
-- [ ] 1.5 Green: a `OnlineSet` type (pure, no fields that change over time) with `at(Instant)` returning the ordered members, using the rank of 1.1 to 1.4.
+- [ ] 1.4 Red: the holder of a seat changes only at a block boundary of that seat; block lengths are 40 to 160 minutes; two seats with the same block length have different phases; the name groups of the seats are disjoint and cover the regular pool of `max(180, 6 × max)` names.
+- [ ] 1.5 Green: a `OnlineSet` type (pure, no fields that change over time) with `at(Instant)` returning the ordered members, using the seats of 1.1 to 1.4.
 
 ## 2. Population from the pure set (red, green)
 
@@ -58,8 +58,8 @@ Test class: `PodAgreementTest` (integration with the Minestom test `Env`, `env.t
 
 - [ ] 5.1 Red: two `Simulation` instances built in two `Env`s with the same seed, started at different clock instants, report equal `lanius.simulated_players` values at the same instant.
 - [ ] 5.2 Red: no metric, attribute or log record differs from the contract of `simulate-paper-server`: the set of metric names and attribute keys is unchanged (snapshot test).
-- [ ] 5.3 Red: the session share shorter than ten minutes over one simulated day is below the bound recorded in the code pull request (bound set from one measured run, then fixed).
-- [ ] 5.4 Green: adjust the rotation window range until 5.3 holds; record the chosen range in the pull request.
+- [ ] 5.3 Red: the session share shorter than ten minutes over one simulated day is below 15 % for three seeds; the measured values are recorded in the code pull request.
+- [ ] 5.4 Green: if 5.3 fails, adjust the block range within 30 to 180 minutes and record the chosen range in the pull request.
 
 ## 6. Documentation
 

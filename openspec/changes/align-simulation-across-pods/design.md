@@ -26,15 +26,19 @@ This change adds no metric, log event, attribute or label. Existing contract nam
 - **B. Rank by hashed priority that rotates at staggered per-identity windows.** Each identity i has a window length P_i (10 to 170 minutes, from the hash of seed and identity) and a phase so that its windows start at different instants. In window k, identity i has priority h(seed, i, k). The online set at t is the N(t) identities with the highest priority at t, where N(t) = `PopulationCurve.target(t)`. A session is the time an identity stays inside the top N, and it ends when its window rotates out of the top N or when N falls.
 - **C. Shared state through a store.** Rejected. It adds a dependency and a network path between pods, and a store outage would change what a scanner sees. The request of the task explicitly excludes it.
 
-**Decision:** B.
+- **D. Seats with private names and per-seat blocks.** There are `LANIUS_FAKE_MAX` seats. Seat j is filled while j < N(t). The regular pool is split into disjoint groups, one per seat, by a hash of (seed, identity). Each seat has its own block length L_j (40 to 160 minutes) and phase φ_j from the hash of (seed, j). In block k the seat is held by one name of its group, chosen by h(seed, j, k), so the same name can hold several blocks in a row. The online set at t is the holders of the filled seats.
 
-**Reasons:** B gives the count exactly, because N(t) is the rank cut, so the curve is followed with no fill rule. It is pure: the priorities depend only on (seed, identity, window index), and the windows only on (instant, identity phase). Changes are staggered by construction, since each identity rotates on its own window. Sessions are at least the window length if N does not fall; a fall of N removes the lowest-ranked members first, which can end a session early. The curve changes slowly, and the noise change in decision 2 keeps the fall gradual.
+**Decision:** D (revised during apply; B was implemented first).
+
+**Reasons:** B was measured in apply: 45 % of sessions were shorter than ten minutes (seeds 42, 7, 1234), also with minimum windows of 30 and 60 minutes. Names near the rank cut are evicted whenever a neighbour's window rotates above them, and newcomers start near the cut. D keeps every advantage of B: it is pure, the count is exactly N(t), and changes are staggered because seats rotate on their own blocks. A session is cut short only when its seat is emptied by a falling curve, or when a rising curve fills a seat in the middle of a block. Because groups are disjoint, no name can be online twice. A handover inside a seat is one leave and one join in the same second; across 100 seats with different phases this does not stand out.
 
 **Consequences**
 
-- Cost: each evaluation ranks the regular pool (a few hundred identities) once per tick. Hashes are cheap; the cost is measured in the performance test (task group 2).
-- A fingerprinter watching for days could in principle infer the windows. They are not public, they are per seed, and they are staggered.
-- Staff are handled by the same rank rule with their own cap: a MOD or ADMIN is eligible from 10:00 local time, one of them at a time is drawn from the hash of the day, and the OWNER uses the existing evening share keyed by the date (the same pure rule as today, expressed without the `Random`).
+- The regular pool grows from 180 to `max(180, 6 × LANIUS_FAKE_MAX)` (600 at the default 100), so each seat has about six names and the daily unique names fit a server of that size. The names change once with this deploy; they stay deterministic per seed.
+- Cost: one hash per filled seat per evaluation, no sort over the pool.
+- A fingerprinter watching for days could in principle infer the blocks. They are not public, they are per seed, and they are staggered.
+- Rejected refinement of B: smooth priorities (value noise between window anchors). It reduces jumps but not crossings at the cut, and its session lengths cannot be bounded by construction.
+- Staff take a fixed prefix of the count instead of a seat: a MOD or ADMIN is eligible from 10:00 local time, one of them at a time is drawn from the hash of the day, and the OWNER uses the existing evening share keyed by the date (the same pure rule as today, expressed without the `Random`).
 
 ### 2. Curve noise is interpolated between slots
 
@@ -80,7 +84,7 @@ The ping total includes the real players admitted on the answering pod. This is 
 
 ## Performance budget
 
-- One ranking per tick over the regular pool plus staff. The cost is recorded in the code pull request from one local run with the real pool; no test asserts a timing (F.I.R.S.T.: no wall-clock assertions).
+- One hash per filled seat per tick, plus staff. The cost is recorded in the code pull request from one local run with the real pool; no test asserts a timing (F.I.R.S.T.: no wall-clock assertions).
 
 ## Tests
 
@@ -94,4 +98,4 @@ The ping total includes the real players admitted on the answering pod. This is 
 ## Risks
 
 - Hidden coupling: any code path that still reads `Random` for the set breaks the equality. Covered by a test that runs with two different `RandomGenerator` instances and expects equal output.
-- Session length regression: a falling curve removes the lowest-ranked members first. The test measures the share of sessions shorter than 10 minutes over one simulated day and asserts it stays below a stated bound (to be set in apply from a run, recorded in the code pull request).
+- Session length regression: a falling curve empties the highest seats first, which ends the sessions on them. The test measures the share of sessions shorter than 10 minutes over one simulated day and asserts it stays below a stated bound (to be set in apply from a run, recorded in the code pull request).
