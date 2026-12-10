@@ -24,7 +24,7 @@ THE honeypot SHALL decide which fake players are online at an instant only from 
 
 ### Requirement: Sessions are staggered and mostly long
 
-THE honeypot SHALL give each fake player its own rotation window, staggered from the windows of the others, and a fake player SHALL stay online for at least the length of its window while the target does not fall below it. THE honeypot SHALL have at most a stated share of sessions shorter than ten minutes over one simulated day.
+THE honeypot SHALL hold each online fake player on a seat for at least one block of 40 to 160 minutes, with block boundaries staggered between seats, unless the falling target empties the seat or a rising target fills it in the middle of a block. THE honeypot SHALL have at most 15 % of sessions shorter than ten minutes over one simulated day. THE honeypot SHALL never show one fake player twice.
 
 #### Scenario: Staggered changes
 
@@ -36,7 +36,7 @@ THE honeypot SHALL give each fake player its own rotation window, staggered from
 
 - **GIVEN** one simulated day with the default curve
 - **WHEN** the sessions are measured from join to leave
-- **THEN** the share of sessions shorter than ten minutes stays below the bound set in the code pull request
+- **THEN** the share of sessions shorter than ten minutes is below 15 %
 
 ### Requirement: Population steps follow the pure set
 

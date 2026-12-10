@@ -10,7 +10,7 @@ BLUF: the set of fake players that are online becomes a pure function of (seed, 
 
 ## What Changes
 
-- **Pure online set:** which fake players are online, and therefore the count, the tab list, the lobby NPC set and the staff online, is computed from (seed, instant, zone). No step, no boot time and no stored state decides it. Each fake player has a priority per rotation window; the online set is the N(t) highest priorities, where N(t) is the curve. Rotation windows are staggered per identity. Details and the rejected alternatives are in design.md.
+- **Pure online set:** which fake players are online, and therefore the count, the tab list, the lobby NPC set and the staff online, is computed from (seed, instant, zone). No step, no boot time and no stored state decides it. The server has one seat per possible player; the first N(t) seats are filled, where N(t) is the curve. Each seat has its own group of names and hands over between them in blocks of 40 to 160 minutes, staggered per seat. The regular name pool grows to six names per seat. Details and the rejected alternatives are in design.md.
 - **Joins and leaves:** derived by diffing the online set between two ticks. A visitor sees the same joins and leaves as the other pod would show at that second.
 - **Ping sample:** up to 12 names chosen from the online set by a hash of (seed, identity, five-second bucket). The sample changes every five seconds, as on Paper, and is the same on every pod.
 - **Lobby time:** the lobby time of day is written from the wall clock on each tick, in the Minecraft day cycle, and the vanilla advance is switched off.
@@ -45,7 +45,7 @@ BLUF: the set of fake players that are online becomes a pure function of (seed, 
 ## Known limits
 
 - The total in the ping is the fake count plus the real players admitted on this pod. A visitor connected to one pod changes that pod's total only. The fake part is identical on both pods.
-- A fingerprinter can still see a deterministic schedule if it watches for days. The rotation windows are long and staggered, which makes the schedule hard to read from outside, but it is not random.
+- A fingerprinter can still see a deterministic schedule if it watches for days. The seat blocks are long and staggered, which makes the schedule hard to read from outside, but it is not random.
 
 ## Open questions
 
