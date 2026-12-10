@@ -210,7 +210,7 @@ public final class Simulation {
     }
 
     private void register() {
-        lobby.syncTime(clock.instant());
+        lobby.setTimeFrom(clock.instant());
         refreshSnapshot();
         GlobalEventHandler events = process.eventHandler();
         events.addListener(PlayerSpawnEvent.class, this::onSpawn);
@@ -224,7 +224,6 @@ public final class Simulation {
 
     private void tick() {
         tick++;
-        lobby.syncTime(clock.instant());
         runDue();
         long now = clock.millis();
         for (Map.Entry<String, LobbyNpc> entry : npcs.entrySet()) {
@@ -232,6 +231,7 @@ public final class Simulation {
             npc.step(now, nearestVisitorTo(npc.getPosition()));
         }
         if (tick % STEP_TICKS == 0) {
+            lobby.correctDrift(clock.instant());
             populationStep();
             lobbyNpcSync();
             chatStep(now);
