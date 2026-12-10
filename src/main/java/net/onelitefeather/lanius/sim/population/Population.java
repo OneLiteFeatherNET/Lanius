@@ -29,9 +29,15 @@ public final class Population {
     private List<FakeIdentity> previous;
 
     public Population(FakeIdentityPool pool, Clock clock, ZoneId zone, long seed, int min, int max) {
+        this(pool, clock, zone, seed, min, max, Restart.disabled());
+    }
+
+    /** @param restart the daily restart whose downtime and ramp shape the online count */
+    public Population(FakeIdentityPool pool, Clock clock, ZoneId zone, long seed, int min, int max, Restart restart) {
         Objects.requireNonNull(pool, "pool");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.set = new OnlineSet(pool, Objects.requireNonNull(zone, "zone"), seed, min, max);
+        this.set = new OnlineSet(pool, Objects.requireNonNull(zone, "zone"), seed, min, max,
+                Objects.requireNonNull(restart, "restart"));
     }
 
     /**

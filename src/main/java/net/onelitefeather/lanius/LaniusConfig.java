@@ -5,7 +5,11 @@ import org.jetbrains.annotations.Nullable;
 import java.nio.file.Path;
 import java.time.DateTimeException;
 import java.time.Duration;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.Locale;
 import java.util.Map;
 
@@ -27,7 +31,8 @@ record LaniusConfig(
         long fakeSeed,
         int paperBuild,
         boolean queryEnabled,
-        int queryPort) {
+        int queryPort,
+        @Nullable LocalTime restartAt) {
 
     static final String DEFAULT_MOTD = "Welcome to our server";
     static final int DEFAULT_PORT = 25565;
@@ -40,6 +45,9 @@ record LaniusConfig(
     static final String DEFAULT_FAKE_ZONE = "Europe/Berlin";
     static final long DEFAULT_FAKE_SEED = 0x4C414E49_55530001L;
     static final int DEFAULT_PAPER_BUILD = 112;
+    static final String DEFAULT_RESTART_AT = "04:00";
+    private static final DateTimeFormatter RESTART_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
+            .withResolverStyle(ResolverStyle.STRICT);
 
     LaniusConfig {
         if (maxPlayers < 0) {
@@ -87,7 +95,24 @@ record LaniusConfig(
                 parseLong(env, "LANIUS_FAKE_SEED", DEFAULT_FAKE_SEED),
                 parseInt(env, "LANIUS_PAPER_BUILD", DEFAULT_PAPER_BUILD),
                 flag(env, "LANIUS_QUERY_ENABLED", false),
-                parseInt(env, "LANIUS_QUERY_PORT", port));
+                parseInt(env, "LANIUS_QUERY_PORT", port),
+                restartAt(env));
+    }
+
+    /** Unset means 04:00; present but empty disables the daily restart; anything but HH:mm is refused. */
+    private static @Nullable LocalTime restartAt(Map<String, String> env) {
+        String text = env.get("LANIUS_RESTART_AT");
+        if (text == null) {
+            return LocalTime.parse(DEFAULT_RESTART_AT, RESTART_FORMAT);
+        }
+        if (text.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalTime.parse(text.strip(), RESTART_FORMAT);
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException("LANIUS_RESTART_AT must be a local time HH:mm, got: " + text, e);
+        }
     }
 
     /** Unset means the default; a value that is present but blank is refused, because the name is shown to visitors. */

@@ -19,4 +19,9 @@ public interface AcceptObserver {
      * @return the action to run once the socket is closed, run exactly once
      */
     Runnable accepted(SocketChannel channel, SocketAddress remote, ByteTally tally);
+
+    /** Answers the legacy server list pings of the sockets observed here; null, the default, answers none. */
+    default LegacyHandler legacy() {
+        return null;
+    }
 }

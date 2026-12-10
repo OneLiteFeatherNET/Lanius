@@ -1,5 +1,6 @@
 package net.onelitefeather.lanius.traffic;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.SocketAddress;
 import java.net.SocketOption;
@@ -15,6 +16,12 @@ public final class FakeSocketChannel extends SocketChannel {
     private final SocketAddress local;
     public int readResult;
     public long writeResult;
+    /** When set, the next single read delivers these bytes and returns their count instead of readResult. */
+    public byte[] incoming;
+    /** When true, the single-buffer write takes no byte and returns 0, as a full send buffer does. */
+    public boolean refusesWrites;
+    /** Every byte written to the single-buffer write, in order. */
+    public final ByteArrayOutputStream written = new ByteArrayOutputStream();
 
     public FakeSocketChannel(SelectorProvider provider, SocketAddress remote) {
         super(provider);
@@ -24,6 +31,12 @@ public final class FakeSocketChannel extends SocketChannel {
 
     @Override
     public int read(ByteBuffer dst) {
+        if (incoming != null) {
+            byte[] bytes = incoming;
+            incoming = null;
+            dst.put(bytes);
+            return bytes.length;
+        }
         return readResult;
     }
 
@@ -32,9 +45,17 @@ public final class FakeSocketChannel extends SocketChannel {
         return readResult;
     }
 
+    /** Captures the bytes; without a scripted writeResult every remaining byte is taken. */
     @Override
     public int write(ByteBuffer src) {
-        return (int) writeResult;
+        if (refusesWrites) {
+            return 0;
+        }
+        int remaining = src.remaining();
+        byte[] bytes = new byte[remaining];
+        src.get(bytes);
+        written.writeBytes(bytes);
+        return writeResult != 0 ? (int) writeResult : remaining;
     }
 
     @Override

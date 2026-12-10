@@ -30,7 +30,13 @@ import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
 import net.onelitefeather.lanius.sim.Interaction;
 import net.onelitefeather.lanius.sim.Simulation;
+import net.onelitefeather.lanius.sim.paper.LegacyPing;
 import net.onelitefeather.lanius.sim.paper.QueryServer;
+import net.onelitefeather.lanius.sim.chat.ChatFormat;
+import net.onelitefeather.lanius.sim.paper.ServerFacts;
+import net.onelitefeather.lanius.sim.population.Restart;
+import net.onelitefeather.lanius.sim.population.RestartCountdown;
+import net.onelitefeather.lanius.traffic.LegacyRecognition;
 import net.onelitefeather.lanius.wire.ClientUuidKind;
 import net.onelitefeather.lanius.wire.LoginStartOverride;
 import net.onelitefeather.lanius.wire.LoginStartParser;
@@ -41,8 +47,12 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.nio.channels.SocketChannel;
 import java.time.Clock;
+import java.time.Instant;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -56,12 +66,14 @@ final class Honeypot {
     static final Component OUTDATED_CLIENT = Component.text("Outdated client. Please use a supported Minecraft version.");
     static final Component INVALID_USERNAME = Component.text("Invalid username");
     static final Component SERVER_FULL = Component.text("The server is full");
+    static final Component RESTART_KICK = Component.text("Server closed");
 
     private static final String BRAND_CHANNEL = "minecraft:brand";
     private static final int ADDRESS_LIMIT = 255;
     private static final int TEXT_LIMIT = 256;
     private static final int BYTE_EXPORT_TICKS = 200;
     private static final int BRAND_LIMIT = 64;
+    private static final String LEGACY_INTENT = "legacy";
 
     private final ServerProcess process;
     private final LaniusConfig config;
@@ -71,6 +83,9 @@ final class Honeypot {
     private final Clock clock;
     private final EventLog log;
     private final Predicate<SocketAddress> publicSource;
+    private final Restart restart;
+    private final RestartCountdown countdown;
+    private final Set<UUID> kicked = new HashSet<>();
     private @Nullable Simulation simulation;
     private @Nullable Instance spawnWorld;
     private @Nullable QueryServer query;
@@ -89,14 +104,19 @@ final class Honeypot {
         this.clock = clock;
         this.log = log;
         this.publicSource = publicSource;
-        this.sessions = new Sessions(clock, ids, log, telemetry, config.idleTimeout(), config.maxPlayers(), publicSource);
+        this.restart = config.restartAt() == null
+                ? Restart.disabled()
+                : new Restart(config.restartAt(), config.fakeZone(), config.fakeSeed());
+        this.countdown = new RestartCountdown(restart, clock.instant());
+        this.sessions = new Sessions(clock, ids, log, telemetry, config.idleTimeout(), config.maxPlayers(), publicSource,
+                this::answerLegacy);
     }
 
     void start() {
         LoginStartOverride.install(process.server());
         if (config.simulation()) {
             simulation = Simulation.start(process, simulationSettings(), clock, sessions::admittedCount,
-                    this::onInteraction);
+                    this::onInteraction, restart);
             telemetry.simulatedPlayers(simulation::fakeCount);
             spawnWorld = simulation.lobbyInstance();
             if (config.queryEnabled()) {
@@ -119,6 +139,9 @@ final class Honeypot {
         events.addListener(PlayerBlockBreakEvent.class, event -> event.setCancelled(true));
         events.addListener(PlayerBlockPlaceEvent.class, event -> event.setCancelled(true));
 
+        if (restart.enabled()) {
+            process.scheduler().buildTask(this::restartTick).repeat(TaskSchedule.tick(1)).schedule();
+        }
         process.scheduler().buildTask(sessions::sweep).repeat(TaskSchedule.tick(1)).schedule();
         process.scheduler().buildTask(sessions::exportBytes).repeat(TaskSchedule.tick(BYTE_EXPORT_TICKS)).schedule();
     }
@@ -168,8 +191,9 @@ final class Honeypot {
     private void onHandshake(ClientHandshakePacket packet, PlayerConnection connection) {
         Session session = sessions.forConnection(connection);
         sessions.touch(session);
+        boolean down = downtime(session);
         if (!session.silent()) {
-            recordHandshake(session, connection, packet);
+            recordHandshake(session, connection, packet, down);
         }
 
         if (packet.serverAddress().length() > ADDRESS_LIMIT) {
@@ -177,6 +201,11 @@ final class Honeypot {
             return;
         }
         boolean login = packet.intent() != ClientHandshakePacket.Intent.STATUS;
+        if (down && !login) {
+            // A status request during the downtime gets no answer; its connection is closed after its record.
+            connection.disconnect();
+            return;
+        }
         if (login && packet.protocolVersion() != MinecraftServer.PROTOCOL_VERSION) {
             // The LoginStart is read from its raw frame by LoginStartOverride; the refusal follows its record.
             return;
@@ -184,18 +213,21 @@ final class Honeypot {
         HandshakeListener.listener(packet, connection);
     }
 
-    private void recordHandshake(Session session, PlayerConnection connection, ClientHandshakePacket packet) {
+    private void recordHandshake(Session session, PlayerConnection connection, ClientHandshakePacket packet, boolean down) {
         String intent = intentName(packet.intent());
         Geo located = geoOf(connection);
 
         telemetry.handshake(intent, packet.protocolVersion(), located.countryOrUnknown());
-        session.record("handshake", geoAttributes(located, Attributes.builder()
+        AttributesBuilder builder = Attributes.builder()
                 .put(Fields.CLIENT_ADDRESS, clientAddress(connection))
                 .put(Fields.INTENT, intent)
                 .put(Fields.PROTOCOL_VERSION, (long) packet.protocolVersion())
                 .put(Fields.SERVER_ADDRESS, truncate(packet.serverAddress(), ADDRESS_LIMIT))
-                .put(Fields.SERVER_PORT, (long) packet.serverPort())
-                .build()));
+                .put(Fields.SERVER_PORT, (long) packet.serverPort());
+        if (down) {
+            builder.put(Fields.DOWNTIME, true);
+        }
+        session.record("handshake", geoAttributes(located, builder.build()));
         recordPayloads(session, packet.serverAddress(), PayloadSource.SERVER_ADDRESS);
     }
 
@@ -203,14 +235,19 @@ final class Honeypot {
     private void onLoginStart(ClientLoginStartPacket packet, PlayerConnection connection) {
         Session session = sessions.forConnection(connection);
         sessions.touch(session);
+        boolean down = downtime(session);
         LoginStartOverride.ForeignLogin foreign = LoginStartOverride.take(packet);
         if (foreign != null) {
-            onForeignLoginStart(session, connection, foreign);
+            onForeignLoginStart(session, connection, foreign, down);
             return;
         }
         String username = packet.username();
         recordPayloads(session, username, PayloadSource.USERNAME);
-        recordLogin(session, connection, username, packet.profileId());
+        recordLogin(session, connection, username, packet.profileId(), down);
+        if (down) {
+            connection.disconnect();
+            return;
+        }
         if (!isValidUsername(username)) {
             connection.kick(INVALID_USERNAME);
             return;
@@ -219,27 +256,41 @@ final class Honeypot {
     }
 
     /** A foreign version is refused only after its LoginStart is recorded; a malformed frame is dropped silently. */
-    private void onForeignLoginStart(Session session, PlayerConnection connection, LoginStartOverride.ForeignLogin foreign) {
+    private void onForeignLoginStart(Session session, PlayerConnection connection, LoginStartOverride.ForeignLogin foreign,
+                                     boolean down) {
         if (!foreign.loginStart()) {
-            connection.kick(OUTDATED_CLIENT);
+            refuse(connection, down, OUTDATED_CLIENT);
             return;
         }
         recordPayloads(session, foreign.name(), PayloadSource.USERNAME);
-        recordLogin(session, connection, foreign.name(), foreign.uuid());
-        if (foreign.malformed()) {
+        recordLogin(session, connection, foreign.name(), foreign.uuid(), down);
+        if (down || foreign.malformed()) {
             connection.disconnect();
             return;
         }
         connection.kick(OUTDATED_CLIENT);
     }
 
-    private void recordLogin(Session session, PlayerConnection connection, String username, @Nullable UUID uuid) {
+    private void recordLogin(Session session, PlayerConnection connection, String username, @Nullable UUID uuid,
+                             boolean down) {
         AttributesBuilder builder = Attributes.builder().put(Fields.USERNAME, LoginStartParser.attributeName(username));
         if (uuid != null) {
             builder.put(Fields.CLIENT_UUID, uuid.toString());
         }
         ClientUuidKind.of(username, uuid).ifPresent(kind -> builder.put(Fields.CLIENT_UUID_KIND, kind));
+        if (down) {
+            builder.put(Fields.DOWNTIME, true);
+        }
         session.record("login", geoAttributes(geoOf(connection), builder.build()));
+    }
+
+    /** Closes the connection during the downtime; otherwise it is kicked with the reason. */
+    private static void refuse(PlayerConnection connection, boolean down, Component reason) {
+        if (down) {
+            connection.disconnect();
+        } else {
+            connection.kick(reason);
+        }
     }
 
     /** Only admitted attempts are counted; the login itself was recorded when its LoginStart arrived. */
@@ -248,6 +299,10 @@ final class Honeypot {
         Session session = sessions.forConnection(player.getPlayerConnection());
         sessions.touch(session);
         Geo located = geoOf(player.getPlayerConnection());
+        if (downtime(session)) {
+            player.kick(RESTART_KICK);
+            return;
+        }
         if (!sessions.admit(session)) {
             player.kick(SERVER_FULL);
             return;
@@ -260,7 +315,13 @@ final class Honeypot {
 
     private void onPing(ServerListPingEvent event) {
         if (event.getConnection() != null) {
-            sessions.touch(sessions.forConnection(event.getConnection()));
+            Session session = sessions.forConnection(event.getConnection());
+            sessions.touch(session);
+            if (downtime(session)) {
+                event.setCancelled(true);
+                event.getConnection().disconnect();
+                return;
+            }
         }
         if (simulation != null) {
             event.setStatus(simulation.status(sessions.admittedCount()));
@@ -368,11 +429,73 @@ final class Honeypot {
     }
 
     private Geo geoOf(PlayerConnection connection) {
-        InetSocketAddress address = remote(connection);
-        if (address == null || address.getAddress() == null) {
+        return geoOf(remote(connection));
+    }
+
+    private Geo geoOf(@Nullable SocketAddress socket) {
+        if (!(socket instanceof InetSocketAddress address) || address.getAddress() == null) {
             return Geo.NONE;
         }
         return geo.lookup(address.getAddress());
+    }
+
+    /**
+     * Answers a legacy server list ping that is the first read of an accepted socket. The request is recorded as a
+     * handshake with intent {@code legacy}; the answer carries the status values of the same instant.
+     */
+    byte[] answerLegacy(LegacyRecognition.Kind kind, SocketChannel channel, SocketAddress remote) {
+        Session session = sessions.forChannel(channel, remote);
+        sessions.touch(session);
+        boolean down = downtime(session);
+        Geo located = geoOf(remote);
+        if (!session.silent()) {
+            telemetry.handshake(LEGACY_INTENT, LEGACY_INTENT, located.countryOrUnknown());
+            AttributesBuilder builder = Attributes.builder()
+                    .put(Fields.CLIENT_ADDRESS, Sessions.addressOf(remote))
+                    .put(Fields.INTENT, LEGACY_INTENT)
+                    .put(Fields.PING_KIND, kind.contractName());
+            if (down) {
+                builder.put(Fields.DOWNTIME, true);
+            }
+            session.record("handshake", geoAttributes(located, builder.build()));
+        }
+        if (down) {
+            return new byte[0];
+        }
+        int admitted = sessions.admittedCount();
+        if (simulation != null) {
+            return simulation.legacyPing(kind == LegacyRecognition.Kind.BETA, admitted);
+        }
+        return kind == LegacyRecognition.Kind.BETA
+                ? LegacyPing.betaResponse(config.motd(), admitted, config.maxPlayers())
+                : LegacyPing.legacyResponse(ServerFacts.defaults(), config.motd(), admitted, config.maxPlayers());
+    }
+
+    /** Whether a connection of this session falls into the downtime: public sources only, while the server is down. */
+    private boolean downtime(Session session) {
+        return !session.silent() && restart.stateAt(clock.instant()) == Restart.State.DOWN;
+    }
+
+    /**
+     * Once per tick: broadcasts the countdown lines that are due, and disconnects every visitor who is online during
+     * the downtime, which starts with the restart instant. The kicked set is cleared when the server is up again.
+     */
+    private void restartTick() {
+        Instant now = clock.instant();
+        for (String line : countdown.due(now)) {
+            for (Player player : process.connection().getOnlinePlayers()) {
+                player.sendMessage(ChatFormat.broadcast(config.serverName(), line));
+            }
+        }
+        if (restart.stateAt(now) != Restart.State.DOWN) {
+            kicked.clear();
+            return;
+        }
+        for (Player player : process.connection().getOnlinePlayers()) {
+            if (kicked.add(player.getUuid())) {
+                player.kick(RESTART_KICK);
+            }
+        }
     }
 
     private static @Nullable InetSocketAddress remote(PlayerConnection connection) {

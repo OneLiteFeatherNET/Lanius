@@ -18,6 +18,7 @@ import net.minestom.server.inventory.InventoryType;
 import net.minestom.server.item.ItemStack;
 import net.minestom.server.item.Material;
 import net.minestom.server.network.packet.server.ServerPacket;
+import net.minestom.server.network.packet.server.common.PluginMessagePacket;
 import net.minestom.server.network.packet.server.play.PlayerInfoRemovePacket;
 import net.minestom.server.network.packet.server.play.PlayerInfoUpdatePacket;
 import net.minestom.server.ping.Status;
@@ -30,6 +31,7 @@ import net.onelitefeather.lanius.sim.chat.ReactionEngine;
 import net.onelitefeather.lanius.sim.lobby.LobbyNpc;
 import net.onelitefeather.lanius.sim.lobby.LobbyWorld;
 import net.onelitefeather.lanius.sim.lobby.NpcWalker;
+import net.onelitefeather.lanius.sim.paper.LegacyPing;
 import net.onelitefeather.lanius.sim.paper.PaperCommands;
 import net.onelitefeather.lanius.sim.paper.QueryServer;
 import net.onelitefeather.lanius.sim.paper.RosterView;
@@ -39,10 +41,12 @@ import net.onelitefeather.lanius.sim.population.FakeIdentity;
 import net.onelitefeather.lanius.sim.population.FakeIdentityPool;
 import net.onelitefeather.lanius.sim.population.Population;
 import net.onelitefeather.lanius.sim.population.Rank;
+import net.onelitefeather.lanius.sim.population.Restart;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -95,6 +99,13 @@ public final class Simulation {
     static final String VISITOR_RANK = "Spieler";
     static final String COMMIT_HASH = "3f9c2a1";
 
+    /**
+     * The plugin channels a visitor is told about after login: only those with public evidence in design.md of
+     * deepen-paper-simulation. WorldEdit registers its CUI channel; no other simulated plugin does.
+     */
+    static final List<String> REGISTERED_CHANNELS = List.of("worldedit:cui");
+    private static final String REGISTER_CHANNEL = "minecraft:register";
+
     private static final String FAVICON = "/lanius/favicon.png";
     private static final Map<Integer, String> SELECTOR_SLOTS = Map.of(
             11, "Survival", 13, "Bedwars", 15, "SkyBlock", 22, "Creative");
@@ -119,7 +130,7 @@ public final class Simulation {
     private long tick;
 
     private Simulation(ServerProcess process, Settings settings, Clock clock, IntSupplier admitted,
-                       InteractionSink interactions) {
+                       InteractionSink interactions, Restart restart) {
         this.process = process;
         this.settings = settings;
         this.clock = clock;
@@ -128,7 +139,8 @@ public final class Simulation {
         long seed = settings.seed();
         this.pool = new FakeIdentityPool(seed, poolSize(settings.fakeMax()));
         this.random = new Random(seed);
-        this.population = new Population(pool, clock, settings.zone(), seed, settings.fakeMin(), settings.fakeMax());
+        this.population = new Population(pool, clock, settings.zone(), seed, settings.fakeMin(), settings.fakeMax(),
+                restart);
         this.chat = new ChatScheduler(new Random(seed ^ 0xC4A7L));
         this.reactions = new ReactionEngine(new Random(seed ^ 0x2EACL), ChatLines.builtIn());
         this.lobby = LobbyWorld.create(process.instance(), seed, settings.serverName());
@@ -144,8 +156,14 @@ public final class Simulation {
      */
     public static Simulation start(ServerProcess process, Settings settings, Clock clock, IntSupplier admitted,
                                    InteractionSink interactions) {
+        return start(process, settings, clock, admitted, interactions, Restart.disabled());
+    }
+
+    /** As {@link #start(ServerProcess, Settings, Clock, IntSupplier, InteractionSink)}, with the daily restart's ramp. */
+    public static Simulation start(ServerProcess process, Settings settings, Clock clock, IntSupplier admitted,
+                                   InteractionSink interactions, Restart restart) {
         MinecraftServer.setBrandName("Paper");
-        Simulation simulation = new Simulation(process, settings, clock, admitted, interactions);
+        Simulation simulation = new Simulation(process, settings, clock, admitted, interactions, restart);
         simulation.register();
         return simulation;
     }
@@ -176,6 +194,17 @@ public final class Simulation {
                 .toList();
         return ServerStatus.build(facts, Component.text(settings.motd()), favicon,
                 population.onlineAt(now).size() + admittedCount, settings.displayMax(), sample);
+    }
+
+    /**
+     * The answer to a legacy server list ping at the clock: the same MOTD, online count and maximum as {@link #status},
+     * in the beta form or the 1.4 to 1.6 form.
+     */
+    public byte[] legacyPing(boolean beta, int admittedCount) {
+        int online = population.onlineAt(clock.instant()).size() + admittedCount;
+        return beta
+                ? LegacyPing.betaResponse(settings.motd(), online, settings.displayMax())
+                : LegacyPing.legacyResponse(facts, settings.motd(), online, settings.displayMax());
     }
 
     /** The number of online fake players at the clock. */
@@ -351,6 +380,8 @@ public final class Simulation {
                 PlayerInfoUpdatePacket.Action.UPDATE_LIST_ORDER), population.online().stream()
                 .map(fake -> entry(fake.identity(), fake.latencyMs()))
                 .toList()));
+        player.sendPacket(new PluginMessagePacket(REGISTER_CHANNEL,
+                String.join("\0", REGISTERED_CHANNELS).getBytes(StandardCharsets.UTF_8)));
         player.getInventory().setItemStack(0, ItemStack.of(Material.COMPASS)
                 .withCustomName(Component.text("Server-Auswahl")));
         visitor.sidebar.addViewer(player);

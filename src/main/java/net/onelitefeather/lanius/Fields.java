@@ -21,6 +21,8 @@ final class Fields {
     static final AttributeKey<String> CLIENT_UUID = AttributeKey.stringKey("lanius.client_uuid");
     static final AttributeKey<String> CLIENT_UUID_KIND = AttributeKey.stringKey("lanius.client_uuid_kind");
     static final AttributeKey<String> CLIENT_BRAND = AttributeKey.stringKey("lanius.client_brand");
+    static final AttributeKey<String> PING_KIND = AttributeKey.stringKey("lanius.ping_kind");
+    static final AttributeKey<Boolean> DOWNTIME = AttributeKey.booleanKey("lanius.downtime");
     static final AttributeKey<String> COMMAND = AttributeKey.stringKey("lanius.command");
     static final AttributeKey<String> TEXT = AttributeKey.stringKey("lanius.text");
     static final AttributeKey<String> PAYLOAD_KIND = AttributeKey.stringKey("lanius.payload_kind");

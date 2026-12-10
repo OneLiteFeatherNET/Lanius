@@ -31,8 +31,10 @@ final class CountingServerSocketChannel extends ServerSocketChannel {
         }
         ByteTally tally = new ByteTally();
         CountingSocketChannel counting = new CountingSocketChannel(owner, raw, tally);
+        AcceptObserver observer = observers.get();
         try {
-            counting.onClose(observers.get().accepted(counting, raw.getRemoteAddress(), tally));
+            counting.onClose(observer.accepted(counting, raw.getRemoteAddress(), tally));
+            counting.legacy(observer.legacy());
         } catch (IOException | RuntimeException e) {
             // A socket whose counting cannot be set up must not reach the server uncounted: it is closed instead.
             raw.close();
