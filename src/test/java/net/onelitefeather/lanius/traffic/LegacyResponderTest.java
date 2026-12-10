@@ -109,6 +109,19 @@ class LegacyResponderTest {
     }
 
     @Test
+    void aPeerThatNeverReadsDoesNotHoldTheReadingThread() throws Exception {
+        CountingSocketChannel channel = channel(answering(ANSWER));
+        delegate.incoming = new byte[] {(byte) 0xFE};
+        delegate.refusesWrites = true;
+
+        int count = channel.read(ByteBuffer.allocate(64));
+
+        assertEquals(-1, count, "the read returns and the stream ends although nothing could be written");
+        assertEquals(0, delegate.written.size(), "no byte is written to a full socket");
+        assertEquals(0L, tally.outbound(), "and no outbound byte is counted");
+    }
+
+    @Test
     void withoutAHandlerEveryReadPassesThrough() throws Exception {
         CountingSocketChannel channel = new CountingSocketChannel(provider, delegate, tally);
         delegate.incoming = new byte[] {(byte) 0xFE};

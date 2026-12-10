@@ -21,6 +21,7 @@ final class CountingSocketChannel extends SocketChannel {
     private final ByteTally tally;
     private volatile Runnable onClose = () -> {
     };
+    private static final int MAX_STALLED_WRITES = 8;
     private volatile LegacyHandler legacy;
     private boolean firstReadPending = true;
     private boolean answered;
@@ -79,11 +80,20 @@ final class CountingSocketChannel extends SocketChannel {
         }
         byte[] answer = handler.answer(kind.get(), this, delegate.getRemoteAddress());
         answered = true;
-        ByteBuffer out = ByteBuffer.wrap(answer);
-        while (out.hasRemaining()) {
-            write(out);
-        }
+        writeAnswer(ByteBuffer.wrap(answer));
         return true;
+    }
+
+    /**
+     * Writes the answer, giving up after {@link #MAX_STALLED_WRITES} writes in a row that take no byte: a peer that
+     * never reads must not hold the reading thread. The request is already recorded, so a short answer changes nothing
+     * that is stored.
+     */
+    private void writeAnswer(ByteBuffer out) throws IOException {
+        int stalled = 0;
+        while (out.hasRemaining() && stalled < MAX_STALLED_WRITES) {
+            stalled = write(out) == 0 ? stalled + 1 : 0;
+        }
     }
 
     @Override

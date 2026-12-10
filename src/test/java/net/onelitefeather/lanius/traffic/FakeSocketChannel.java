@@ -18,6 +18,8 @@ public final class FakeSocketChannel extends SocketChannel {
     public long writeResult;
     /** When set, the next single read delivers these bytes and returns their count instead of readResult. */
     public byte[] incoming;
+    /** When true, the single-buffer write takes no byte and returns 0, as a full send buffer does. */
+    public boolean refusesWrites;
     /** Every byte written to the single-buffer write, in order. */
     public final ByteArrayOutputStream written = new ByteArrayOutputStream();
 
@@ -46,6 +48,9 @@ public final class FakeSocketChannel extends SocketChannel {
     /** Captures the bytes; without a scripted writeResult every remaining byte is taken. */
     @Override
     public int write(ByteBuffer src) {
+        if (refusesWrites) {
+            return 0;
+        }
         int remaining = src.remaining();
         byte[] bytes = new byte[remaining];
         src.get(bytes);
